@@ -1,18 +1,32 @@
-import { ArrowLeft, HelpCircle, MessageSquare } from 'lucide-react';
+import { ArrowLeft, Radio, Monitor, Users, MessageSquare, Zap } from 'lucide-react';
 import type { Role } from '../types';
 
 interface HeaderProps {
   role: Role;
-  chatCount: number;
-  showChat: boolean;
-  onBack: () => void;
-  onToggleChat: () => void;
-  onToggleHelp: () => void;
+  onBack?: () => void;
+  isHost?: boolean;
+  onTogglePeers?: () => void;
+  onToggleChat?: () => void;
+  onShowFeatures?: () => void;
+  isChatOpen?: boolean;
+  isPeersOpen?: boolean;
+  userName?: string;
+  onUpdateName?: (name: string) => void;
 }
 
-export function Header({ role, chatCount, showChat, onBack, onToggleChat, onToggleHelp }: HeaderProps) {
-  const statusLabel = role === 'host' ? 'Broadcasting' : role === 'viewer' ? 'Viewing' : 'Idle';
+export function Header({ 
+  role, 
+  onBack, 
+  onTogglePeers, 
+  onToggleChat, 
+  onShowFeatures,
+  isChatOpen,
+  isPeersOpen,
+  userName,
+  onUpdateName
+}: HeaderProps) {
   const isActive = role !== 'selection';
+  const isLobby = role === 'lobby';
 
   return (
     <header className="glass-panel header">
@@ -22,31 +36,69 @@ export function Header({ role, chatCount, showChat, onBack, onToggleChat, onTogg
             <ArrowLeft size={17} />
           </button>
         )}
-        <h1 className="text-gradient">LAN Screen Caster</h1>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <div className="status-indicator">
-          <span className={`dot ${isActive ? 'online' : 'offline'}`} />
-          <span>{statusLabel}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Radio size={24} className="text-gradient" />
+          <h1 className="text-gradient" style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>Bridgelet</h1>
         </div>
-
-        {isActive && (
-          <button
-            className={`btn btn-icon ${showChat ? 'active' : ''}`}
-            title="Toggle Chat"
-            onClick={onToggleChat}
-            style={{ width: '34px', height: '34px' }}
-          >
-            <MessageSquare size={17} />
-            {chatCount > 0 && <span className="chat-badge">{chatCount}</span>}
-          </button>
-        )}
-
-        <button className="btn btn-icon" title="Help & Setup Guide" onClick={onToggleHelp} style={{ width: '34px', height: '34px' }}>
-          <HelpCircle size={17} />
-        </button>
       </div>
+
+      <nav className="header-nav" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+        {isActive && (
+          <>
+            <button 
+              className={`nav-btn ${isLobby ? 'active' : ''}`} 
+              onClick={isLobby ? undefined : onBack}
+              title="Browse Rooms"
+            >
+              <Monitor size={18} />
+              <span>Rooms</span>
+            </button>
+
+            <button 
+              className={`nav-btn ${isPeersOpen ? 'active' : ''}`} 
+              onClick={onTogglePeers}
+              title="Online Peers"
+            >
+              <Users size={18} />
+              <span>Peers</span>
+            </button>
+
+            <button 
+              className={`nav-btn ${isChatOpen ? 'active' : ''}`} 
+              onClick={onToggleChat}
+              title="Universal Chat"
+            >
+              <MessageSquare size={18} />
+              <span>Chat</span>
+            </button>
+
+            <div style={{ width: '1px', height: '24px', background: 'var(--glass-border)', margin: '0 5px' }} />
+
+            <button 
+              className="nav-btn" 
+              onClick={onShowFeatures}
+              title="Features"
+            >
+              <Zap size={18} />
+              <span>Features</span>
+            </button>
+
+            {userName && (
+              <button 
+                className="nav-btn" 
+                onClick={() => {
+                  const newName = prompt('Enter new display name:', userName);
+                  if (newName && newName !== userName) onUpdateName?.(newName);
+                }}
+                title="Change Name"
+                style={{ background: 'rgba(129, 140, 248, 0.1)', color: 'var(--accent-color)' }}
+              >
+                <span>{userName}</span>
+              </button>
+            )}
+          </>
+        )}
+      </nav>
     </header>
   );
 }

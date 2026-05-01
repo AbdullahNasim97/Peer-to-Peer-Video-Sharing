@@ -23,7 +23,7 @@ const CONTAINER_ID = 'video-container';
 
 /**
  * Wraps the <video> element with overlay controls and stats.
- * Used by both HostDashboard and ViewerDashboard.
+ * Used by both HostRoom and ViewerRoom.
  */
 export function VideoPlayer({
   videoRef,

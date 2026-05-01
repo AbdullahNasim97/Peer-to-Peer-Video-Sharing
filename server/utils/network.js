@@ -1,35 +1,46 @@
 import os from 'os';
 
 /**
- * Returns the first non-internal IPv4 address on the machine.
- * Falls back to 127.0.0.1 if none is found.
+ * Returns ALL non-internal IPv4 addresses on the machine.
+ * This catches machines with multiple network interfaces (e.g. WiFi + Ethernet).
  */
-export function getLocalNetworkIp() {
+export function getAllLocalNetworkIps() {
   const interfaces = os.networkInterfaces();
+  const result = [];
   for (const name of Object.keys(interfaces)) {
     for (const iface of interfaces[name]) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address;
+        result.push(iface.address);
       }
     }
   }
-  return '127.0.0.1';
+  return result.length > 0 ? result : ['127.0.0.1'];
+}
+
+/**
+ * Returns the first non-internal IPv4 address.
+ * Falls back to 127.0.0.1 if none found.
+ */
+export function getLocalNetworkIp() {
+  const ips = getAllLocalNetworkIps();
+  return ips[0];
 }
 
 /**
  * Logs all non-internal IPv4 addresses on startup.
  */
-export function logAvailableAddresses(port) {
+export function logAvailableAddresses(port, protocol = 'https') {
   const interfaces = os.networkInterfaces();
-  console.log('\nLocal Signaling Server started!');
+  console.log('\n🚀 Bridgelet Signaling Server started!');
+  console.log(`Protocol: ${protocol.toUpperCase()}`);
   console.log(`Port: ${port}`);
-  console.log('Available on:');
-  Object.entries(interfaces).forEach(([name, addrs]) => {
-    addrs.forEach((iface) => {
+  console.log('\nAvailable on:');
+  for (const [name, addrs] of Object.entries(interfaces)) {
+    for (const iface of addrs) {
       if (iface.family === 'IPv4' && !iface.internal) {
-        console.log(`  - ${name}: http://${iface.address}:${port}`);
+        console.log(`  📡 ${name}: ${protocol}://${iface.address}:${port}`);
       }
-    });
-  });
+    }
+  }
   console.log('');
 }

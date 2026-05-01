@@ -10,13 +10,14 @@ interface StreamSidebarProps {
   statsHistory: StatsHistory;
   showStats: boolean;
   onSend: (text: string) => void;
+  allowLinks?: boolean;
 }
 
 /**
  * Right-hand sidebar shared by both host and viewer layouts.
  * Contains the live performance graphs (when stats are enabled) and the chat panel.
  */
-export function StreamSidebar({ chatMessages, senderName, statsHistory, showStats, onSend }: StreamSidebarProps) {
+export function StreamSidebar({ chatMessages, senderName, statsHistory, showStats, onSend, allowLinks }: StreamSidebarProps) {
   const hasGraphData = statsHistory.bitrate.length > 1;
 
   return (
@@ -47,6 +48,7 @@ export function StreamSidebar({ chatMessages, senderName, statsHistory, showStat
           messages={chatMessages}
           onSend={onSend}
           senderName={senderName}
+          allowLinks={allowLinks}
         />
       </div>
     </div>

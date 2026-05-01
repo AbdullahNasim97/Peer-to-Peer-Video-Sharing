@@ -17,7 +17,6 @@ export function QrScannerModal({ onScan, onClose }: QrScannerModalProps) {
           onScan={onScan}
           onError={(err: any) => console.error('[QR Scanner]', err)}
           styles={{ container: { width: '100%', height: '100%' } }}
-          components={{ audio: false }}
         />
       </div>
       <div className="scanner-guide">

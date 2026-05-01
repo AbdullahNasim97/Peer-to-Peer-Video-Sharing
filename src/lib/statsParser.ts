@@ -6,6 +6,24 @@ interface PrevEntry {
   bytesReceived?: number;
 }
 
+interface StatsEntry {
+  id: string;
+  type: string;
+  kind?: string;
+  timestamp: number;
+  bytesSent?: number;
+  bytesReceived?: number;
+  framesPerSecond?: number;
+  frameWidth?: number;
+  frameHeight?: number;
+  packetsLost?: number;
+  jitter?: number;
+  codecId?: string;
+  encoderImplementation?: string;
+  decoderImplementation?: string;
+  mimeType?: string;
+}
+
 /**
  * Parses a raw RTCStatsReport into a clean StreamStats object.
  *
@@ -18,7 +36,7 @@ export function parseStats(
   report: RTCStatsReport,
   peerId: string,
   isHost: boolean,
-  prevRef: React.MutableRefObject<Record<string, PrevEntry>>,
+  prevRef: { current: Record<string, PrevEntry> },
 ): StreamStats {
   const result: StreamStats = {
     timestamp: Date.now(),
@@ -36,13 +54,15 @@ export function parseStats(
   const codecMap: Record<string, string> = {};
   let activeCodecId = '';
 
-  report.forEach((entry: any) => {
+  report.forEach((entry: StatsEntry) => {
     // ── Outbound (host sends) ──────────────────────────────────────────────
     if (isHost && entry.type === 'outbound-rtp' && entry.kind === 'video') {
       const prev = prevRef.current[peerId];
       if (prev) {
         const dt = (entry.timestamp - prev.timestamp) / 1000;
-        result.bitrate = Math.round(((entry.bytesSent - (prev.bytesSent ?? 0)) * 8) / dt);
+        const bytesSent = entry.bytesSent ?? 0;
+        const prevBytesSent = prev.bytesSent ?? 0;
+        result.bitrate = Math.round(((bytesSent - prevBytesSent) * 8) / dt);
       }
       result.fps = Math.round(entry.framesPerSecond ?? 0);
       result.res = `${entry.frameWidth ?? 0}x${entry.frameHeight ?? 0}`;
@@ -56,7 +76,9 @@ export function parseStats(
       const prev = prevRef.current[peerId];
       if (prev) {
         const dt = (entry.timestamp - prev.timestamp) / 1000;
-        result.bitrate = Math.round(((entry.bytesReceived - (prev.bytesReceived ?? 0)) * 8) / dt);
+        const bytesReceived = entry.bytesReceived ?? 0;
+        const prevBytesReceived = prev.bytesReceived ?? 0;
+        result.bitrate = Math.round(((bytesReceived - prevBytesReceived) * 8) / dt);
       }
       result.fps = Math.round(entry.framesPerSecond ?? 0);
       result.res = `${entry.frameWidth ?? 0}x${entry.frameHeight ?? 0}`;

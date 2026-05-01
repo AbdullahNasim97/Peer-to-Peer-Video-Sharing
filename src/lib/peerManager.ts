@@ -1,30 +1,44 @@
 import type { Socket } from 'socket.io-client';
 import { ICE_SERVERS, MAX_VIDEO_BITRATE, sortCodecs } from './webrtcConfig';
 
-type OnTrack = (stream: MediaStream) => void;
+type OnTrack = (peerId: string, stream: MediaStream) => void;
 type OnStateChange = (peerId: string, state: RTCPeerConnectionState) => void;
 
 /**
- * Manages the lifecycle of all RTCPeerConnection instances.
+ * Manages the lifecycle of multiple RTCPeerConnection instances.
+ * Implements Perfect Negotiation to avoid signaling glare.
  *
- * Responsibilities:
- *  - Create / replace peer connections
- *  - Set codec preferences on creation
- *  - Handle ICE candidate queuing (before remote description is set)
- *  - Push tracks with optimal bitrate parameters
- *  - Send offers and process answers
+ * Design notes:
+ * - The "impolite" peer is the one with the lexicographically smaller socket.id.
+ *   Impolite peers ignore colliding offers; polite peers roll back and yield.
+ * - Codec preferences are applied when the first video transceiver is created
+ *   (i.e. when a video track is added), not at construction time when there
+ *   are no transceivers yet.
+ * - Pending ICE candidates are flushed immediately after setRemoteDescription
+ *   succeeds, ensuring candidates are never silently lost.
  */
 export class PeerManager {
   private peers: Record<string, RTCPeerConnection> = {};
-  private pending: Record<string, RTCIceCandidateInit[]> = {};
+  private pendingCandidates: Record<string, RTCIceCandidateInit[]> = {};
+  private makingOffer: Record<string, boolean> = {};
+  private ignoreOffer: Record<string, boolean> = {};
+
+  private readonly socket: Socket;
+  private readonly preferredCodec: string;
+  private readonly onTrack: OnTrack;
+  private readonly onStateChange: OnStateChange;
 
   constructor(
-    private readonly isHost: boolean,
-    private readonly preferredCodec: string,
-    private readonly socket: Socket,
-    private readonly onTrack: OnTrack,
-    private readonly onStateChange: OnStateChange,
-  ) {}
+    socket: Socket,
+    preferredCodec: string,
+    onTrack: OnTrack,
+    onStateChange: OnStateChange,
+  ) {
+    this.socket = socket;
+    this.preferredCodec = preferredCodec;
+    this.onTrack = onTrack;
+    this.onStateChange = onStateChange;
+  }
 
   // ── Public API ─────────────────────────────────────────────────────────────
 
@@ -33,14 +47,20 @@ export class PeerManager {
   }
 
   /**
-   * Creates a fresh RTCPeerConnection for a given peer ID.
-   * Closes any existing connection for that ID first.
+   * Creates a fresh RTCPeerConnection for the given peer.
+   * If a connection already exists it is closed first.
    */
   create(peerId: string): RTCPeerConnection {
-    this.peers[peerId]?.close();
+    this.remove(peerId);
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ 
+      iceServers: ICE_SERVERS,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require'
+    });
     this.peers[peerId] = pc;
+    this.makingOffer[peerId] = false;
+    this.ignoreOffer[peerId] = false;
 
     pc.onicecandidate = (e) => {
       if (e.candidate) {
@@ -49,19 +69,41 @@ export class PeerManager {
     };
 
     pc.onconnectionstatechange = () => {
-      console.log(`[Peer ${peerId.slice(0, 4)}] state →`, pc.connectionState);
+      console.log(`[WebRTC] ${peerId.slice(0, 6)} → ${pc.connectionState}`);
       this.onStateChange(peerId, pc.connectionState);
+
+      if (pc.connectionState === 'failed') {
+        console.warn(`[WebRTC] Connection to ${peerId.slice(0, 6)} failed. Attempting ICE restart...`);
+        this.restartIce(peerId);
+      }
     };
 
-    if (!this.isHost) {
-      pc.ontrack = (e) => {
-        console.log('[Viewer] ontrack fired:', e.track.kind);
-        const stream = e.streams?.[0] ?? new MediaStream([e.track]);
-        this.onTrack(stream);
-      };
-    }
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'failed') {
+        console.warn(`[WebRTC] ICE to ${peerId.slice(0, 6)} failed. Attempting ICE restart...`);
+        this.restartIce(peerId);
+      }
+    };
 
-    this.applyCodecPreferences(pc);
+    pc.ontrack = (e) => {
+      const stream = e.streams?.[0] ?? new MediaStream([e.track]);
+      console.log(`[WebRTC] Track received from ${peerId.slice(0, 6)}: ${e.track.kind}`);
+      this.onTrack(peerId, stream);
+    };
+
+    pc.onnegotiationneeded = async () => {
+      try {
+        if (this.makingOffer[peerId]) return;
+        this.makingOffer[peerId] = true;
+        console.log(`[WebRTC] Negotiation needed → ${peerId.slice(0, 6)}`);
+        await pc.setLocalDescription();
+        this.socket.emit('offer', { offer: pc.localDescription, to: peerId });
+      } catch (err) {
+        console.error('[WebRTC] onnegotiationneeded error:', err);
+      } finally {
+        this.makingOffer[peerId] = false;
+      }
+    };
 
     return pc;
   }
@@ -70,43 +112,69 @@ export class PeerManager {
     return this.peers[peerId];
   }
 
-  getOrCreate(peerId: string): RTCPeerConnection {
-    return this.peers[peerId] ?? this.create(peerId);
-  }
-
   /**
-   * Adds all tracks from the stream to the peer connection.
-   * Replaces existing senders if already present (for stream switching).
-   * Applies high-bitrate parameters to the video sender.
+   * Adds (or replaces) a track on the peer connection.
+   * Creates the peer connection first if it doesn't exist.
+   * Applies codec preferences when a video track is being added.
    */
-  pushTracks(peerId: string, stream: MediaStream): void {
-    const pc = this.peers[peerId];
-    if (!pc) return;
+  addTrack(peerId: string, track: MediaStreamTrack, stream: MediaStream): void {
+    // Auto-create a connection if one doesn't exist yet
+    let pc = this.peers[peerId];
+    if (!pc) {
+      console.log(`[WebRTC] addTrack — creating new PC for ${peerId.slice(0, 6)}`);
+      pc = this.create(peerId);
+    }
 
-    stream.getTracks().forEach((track) => {
-      if (track.kind === 'video') track.contentHint = 'motion';
+    if (track.kind === 'video') track.contentHint = 'motion';
 
-      const sender = pc.getSenders().find((s) => s.track?.kind === track.kind);
-      if (sender) {
-        sender.replaceTrack(track);
-      } else {
-        pc.addTrack(track, stream);
+    const existingSender = pc.getSenders().find((s) => s.track?.kind === track.kind);
+    if (existingSender) {
+      if (existingSender.track === track) return; // Already added, nothing to do
+      existingSender.replaceTrack(track).catch((e) =>
+        console.error('[WebRTC] replaceTrack error:', e)
+      );
+    } else {
+      pc.addTrack(track, stream);
+      // Apply codec preferences once a video transceiver actually exists
+      if (track.kind === 'video') {
+        this.applyCodecPreferences(pc);
       }
-    });
+    }
 
-    this.applyBitrateParams(peerId);
+    if (track.kind === 'video') {
+      track.contentHint = 'motion';
+      this.applyBitrateParams(peerId);
+    }
   }
 
-  async sendOffer(peerId: string): Promise<void> {
-    const pc = this.peers[peerId];
-    if (!pc) return;
+  async handleOffer(peerId: string, offer: RTCSessionDescriptionInit): Promise<void> {
+    // Create a connection if we don't have one (viewer-side receives host offer)
+    const pc = this.peers[peerId] ?? this.create(peerId);
+    const isPolite = this.socket.id! > peerId;
+
     try {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      this.socket.emit('offer', { offer, to: peerId });
-      console.log(`[Host] Offer sent to ${peerId.slice(0, 4)}`);
-    } catch (err) {
-      console.error('[Host] createOffer failed:', err);
+      const offerCollision =
+        this.makingOffer[peerId] || pc.signalingState !== 'stable';
+      this.ignoreOffer[peerId] = !isPolite && offerCollision;
+
+      if (this.ignoreOffer[peerId]) {
+        console.warn(`[WebRTC] Ignoring colliding offer from ${peerId.slice(0, 6)}`);
+        return;
+      }
+
+      if (offerCollision && isPolite) {
+        // Roll back our own pending offer before accepting theirs
+        await pc.setLocalDescription({ type: 'rollback' });
+      }
+
+      await pc.setRemoteDescription(offer);
+      // Flush any ICE candidates that arrived before the remote description
+      await this.flushPendingCandidates(peerId);
+
+      await pc.setLocalDescription();
+      this.socket.emit('answer', { answer: pc.localDescription, to: peerId });
+    } catch (e) {
+      console.error('[WebRTC] handleOffer error:', e);
     }
   }
 
@@ -114,24 +182,11 @@ export class PeerManager {
     const pc = this.peers[peerId];
     if (!pc) return;
     try {
-      await pc.setRemoteDescription(new RTCSessionDescription(answer));
-      await this.drainPending(peerId);
+      await pc.setRemoteDescription(answer);
+      // Flush candidates queued before the answer arrived
+      await this.flushPendingCandidates(peerId);
     } catch (e) {
-      console.error('[Host] setRemoteDescription(answer) error', e);
-    }
-  }
-
-  async handleOffer(peerId: string, offer: RTCSessionDescriptionInit): Promise<void> {
-    const pc = this.getOrCreate(peerId);
-    try {
-      await pc.setRemoteDescription(new RTCSessionDescription(offer));
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-      this.socket.emit('answer', { answer, to: peerId });
-      console.log('[Viewer] Answer sent');
-      await this.drainPending(peerId);
-    } catch (e) {
-      console.error('[Viewer] Offer handling error:', e);
+      console.error('[WebRTC] handleAnswer error:', e);
     }
   }
 
@@ -139,45 +194,79 @@ export class PeerManager {
     const pc = this.peers[peerId];
     if (!pc) return;
 
-    if (!pc.remoteDescription) {
-      if (!this.pending[peerId]) this.pending[peerId] = [];
-      this.pending[peerId].push(candidate);
-    } else {
-      try {
-        await pc.addIceCandidate(new RTCIceCandidate(candidate));
-      } catch (e) {
-        console.error('[ICE] addIceCandidate error:', e);
+    try {
+      if (pc.remoteDescription) {
+        await pc.addIceCandidate(candidate);
+      } else {
+        // Queue until remote description arrives
+        if (!this.pendingCandidates[peerId]) this.pendingCandidates[peerId] = [];
+        this.pendingCandidates[peerId].push(candidate);
       }
+    } catch (e) {
+      // Ignore benign "operation failed" errors from stale candidates
+      console.warn('[WebRTC] addIceCandidate ignored:', e);
     }
   }
 
-  /** Closes and removes a single peer connection by ID. */
   remove(peerId: string): void {
     this.peers[peerId]?.close();
     delete this.peers[peerId];
-    delete this.pending[peerId];
+    delete this.pendingCandidates[peerId];
+    delete this.makingOffer[peerId];
+    delete this.ignoreOffer[peerId];
   }
 
-  /** Closes all open peer connections and clears internal state. */
   closeAll(): void {
-    Object.values(this.peers).forEach((pc) => pc.close());
-    this.peers = {};
-    this.pending = {};
+    Object.keys(this.peers).forEach((id) => this.remove(id));
+  }
+
+  restartIce(peerId: string): void {
+    const pc = this.peers[peerId];
+    if (!pc) return;
+    try {
+      pc.restartIce();
+      // Most browsers require a fresh offer after restartIce()
+      // This is usually handled by onnegotiationneeded after restartIce()
+      // but we can force it if needed.
+    } catch (e) {
+      console.error(`[WebRTC] restartIce error for ${peerId.slice(0, 6)}:`, e);
+    }
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
 
+  /** Drains the pending ICE candidate queue for a peer after remote SDP is set. */
+  private async flushPendingCandidates(peerId: string): Promise<void> {
+    const queue = this.pendingCandidates[peerId];
+    if (!queue?.length) return;
+    this.pendingCandidates[peerId] = [];
+    const pc = this.peers[peerId];
+    if (!pc) return;
+    for (const c of queue) {
+      try {
+        await pc.addIceCandidate(c);
+      } catch {
+        // Best-effort
+      }
+    }
+    console.log(`[WebRTC] Flushed ${queue.length} pending ICE candidates for ${peerId.slice(0, 6)}`);
+  }
+
+  /**
+   * Applies codec preferences to the video transceiver.
+   * Must be called after a video track has been added so the transceiver exists.
+   */
   private applyCodecPreferences(pc: RTCPeerConnection): void {
     try {
       const transceivers = pc.getTransceivers();
-      const videoTC =
-        transceivers.find((t) => t.receiver.track.kind === 'video') ??
-        pc.addTransceiver('video', { direction: this.isHost ? 'sendonly' : 'recvonly' });
-
-      const { codecs } = RTCRtpReceiver.getCapabilities('video')!;
-      videoTC.setCodecPreferences(sortCodecs(codecs, this.preferredCodec));
+      const videoTC = transceivers.find((t) => t.sender.track?.kind === 'video');
+      if (!videoTC) return;
+      const capabilities = RTCRtpReceiver.getCapabilities('video');
+      if (!capabilities) return;
+      const sorted = sortCodecs(capabilities.codecs, this.preferredCodec);
+      videoTC.setCodecPreferences(sorted);
     } catch (e) {
-      console.warn('[WebRTC] setCodecPreferences not supported or failed:', e);
+      console.warn('[WebRTC] setCodecPreferences not supported:', e);
     }
   }
 
@@ -189,21 +278,12 @@ export class PeerManager {
 
     const params = sender.getParameters();
     if (!params.encodings) params.encodings = [{}];
+    
+    // Performance tricks: high priority for video delivery
     params.encodings[0].maxBitrate = MAX_VIDEO_BITRATE;
-    params.encodings[0].degradationPreference = 'maintain-framerate';
-    sender.setParameters(params).catch((e) =>
-      console.warn('[WebRTC] setParameters failed:', e),
-    );
-  }
-
-  private async drainPending(peerId: string): Promise<void> {
-    for (const c of this.pending[peerId] ?? []) {
-      try {
-        await this.peers[peerId]?.addIceCandidate(new RTCIceCandidate(c));
-      } catch {
-        // best-effort drain
-      }
-    }
-    this.pending[peerId] = [];
+    params.encodings[0].priority = 'high';
+    params.encodings[0].networkPriority = 'high';
+    
+    sender.setParameters(params).catch(() => {});
   }
 }

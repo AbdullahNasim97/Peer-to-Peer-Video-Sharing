@@ -1,181 +1,176 @@
-/**
- * App.tsx — Top-level orchestrator.
- *
- * Responsibilities:
- *  1. Own global UI state (role, modals, viewer name, stream settings).
- *  2. Call useWebRTC for all network/media operations.
- *  3. Route to the correct page component based on role.
- *  4. Wire callbacks and data down to page/component props.
- *
- * No JSX markup for UI elements lives here — only routing/composition.
- */
-import { useState, useMemo, useEffect } from 'react';
-import { useWebRTC } from './hooks/useWebRTC';
+import { useState, useEffect, useCallback } from 'react';
+import { Radio } from 'lucide-react';
+import { useSignaling } from './context/SignalingContext';
+import { useRoom } from './context/RoomContext';
 import { generateDeviceName } from './utils/nameGenerator';
 
 import { Header } from './components/Header';
-import { HelpModal } from './components/HelpModal';
-import { QrScannerModal } from './components/QrScannerModal';
-import { RoleSelection } from './pages/RoleSelection';
-import { HostDashboard } from './pages/HostDashboard';
-import { ViewerDashboard } from './pages/ViewerDashboard';
+import { Lobby } from './pages/Lobby';
+import { HostRoom } from './pages/HostRoom';
+import { ViewerRoom } from './pages/ViewerRoom';
+import { ModalManager } from './components/ModalManager';
 
-import type { Role, ScaleMode } from './types';
+import type { Role } from './types';
 import './App.css';
 
 export default function App() {
-  // ── Routing ──────────────────────────────────────────────────────────────
+  // ── Persistence & Identity ───────────────────────────────────────────────
+  const storedName = localStorage.getItem('bridgelet_username');
+  const [viewerName, setViewerName] = useState(storedName || generateDeviceName());
   const [role, setRole] = useState<Role>('selection');
 
-  // ── Host stream settings ──────────────────────────────────────────────────
-  const [resolution, setResolution] = useState(720);
-  const [fps, setFps] = useState(30);
-  const [privacyMode, setPrivacyMode] = useState(false);
+  // ── UI Modal State ───────────────────────────────────────────────────────
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isPeersOpen, setIsPeersOpen] = useState(false);
+  const [isFeaturesOpen, setIsFeaturesOpen] = useState(false);
 
-  // ── Viewer identity ───────────────────────────────────────────────────────
-  const defaultName = useMemo(() => generateDeviceName(), []);
-  const [viewerName, setViewerName] = useState(defaultName);
+  // ── Contexts ─────────────────────────────────────────────────────────────
+  const { 
+    socket, 
+    lobbyState, 
+    invitation, 
+    setInvitation, 
+    setName, 
+    lobbyChatMessages,
+    sendLobbyMessage
+  } = useSignaling();
+  
+  const { 
+    roomState, 
+    joinRoom,
+    leaveRoom, 
+    banInfo,
+  } = useRoom();
 
-  // ── Player display ────────────────────────────────────────────────────────
-  const [showStats, setShowStats] = useState(false);
-  const [scaleMode, setScaleMode] = useState<ScaleMode>('fit');
-
-  // ── Modal visibility ──────────────────────────────────────────────────────
-  const [showScanner, setShowScanner] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
-  const [showChat, setShowChat] = useState(true);
-
-  // ── WebRTC ────────────────────────────────────────────────────────────────
-  const {
-    startBroadcast, stopBroadcast, changeQuality,
-    connectToHost, getStats, sendMessage, cleanup,
-    localStream, remoteStream, viewers,
-    videoRef, connectionStatus, hostId,
-    stats, statsHistory, serverIP,
-    preferredCodec, setPreferredCodec,
-    chatMessages,
-  } = useWebRTC({ isHost: role === 'host', privacyMode });
-
-  // ── Side effects ──────────────────────────────────────────────────────────
-
-  // Re-apply quality when host changes resolution/fps while streaming
+  // ── Navigation & Routing ─────────────────────────────────────────────────
   useEffect(() => {
-    if (role === 'host' && localStream) changeQuality(resolution, fps);
-  }, [resolution, fps]);
+    const handleHash = () => {
+      const hash = decodeURIComponent(window.location.hash.replace('#', ''));
+      if (hash && role !== 'room' && storedName) {
+        setName(storedName);
+        joinRoom(hash);
+      }
+    };
+    handleHash();
+    window.addEventListener('hashchange', handleHash);
+    return () => window.removeEventListener('hashchange', handleHash);
+  }, [role, joinRoom, setName, storedName]);
 
-  // Continuous stats polling when the stats panel is open
   useEffect(() => {
-    if (!showStats || (!localStream && !remoteStream)) return;
-    getStats();
-    const id = setInterval(getStats, 1000);
-    return () => clearInterval(id);
-  }, [showStats, localStream, remoteStream, getStats]);
+    if (roomState?.id) {
+       window.location.hash = encodeURIComponent(roomState.id);
+       setRole('room');
+       setIsChatOpen(false);
+       setIsPeersOpen(false);
+    } else if (role === 'room') {
+       window.location.hash = '';
+       setRole('lobby');
+    }
+  }, [roomState?.id, role]);
 
-  // ── Derived values ────────────────────────────────────────────────────────
-  const joinUrl = serverIP ? `http://${serverIP}:5173` : null;
-  const myName = role === 'host' ? 'Host' : viewerName;
+  const handleBack = useCallback(() => {
+    if (role === 'room') {
+      if (window.confirm('Leave the room?')) {
+        leaveRoom();
+        setRole('lobby');
+      }
+    } else if (role === 'lobby') {
+      setRole('selection');
+    }
+  }, [role, leaveRoom]);
 
-  // ── Handlers ─────────────────────────────────────────────────────────────
+  // Tab Close Guard
+  useEffect(() => {
+    const handleUnload = (e: BeforeUnloadEvent) => {
+      if (role === 'room') { e.preventDefault(); e.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    return () => window.removeEventListener('beforeunload', handleUnload);
+  }, [role]);
 
-  const handleBack = () => {
-    cleanup();
-    setRole('selection');
+  const updateIdentity = (name: string) => {
+    setViewerName(name);
+    setName(name);
+    localStorage.setItem('bridgelet_username', name);
   };
 
-  const handleScaleCycle = () => {
-    setScaleMode(prev => prev === 'fit' ? 'fill' : prev === 'fill' ? 'stretch' : 'fit');
-  };
+  const isHost = roomState?.hostId === socket?.id;
 
-  const handleJoinStream = () => {
-    setRole('viewer');
-    setTimeout(() => connectToHost(viewerName), 500);
-  };
-
-  const handleQrScan = (results: any[]) => {
-    if (!results?.length) return;
-    console.log('[QR] Scanned:', results[0].rawValue);
-    setShowScanner(false);
-    setRole('viewer');
-    setTimeout(() => connectToHost(viewerName), 500);
-  };
-
-  const handleSendMessage = (text: string) => sendMessage(text, myName);
-
-  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="app-container">
       <Header
         role={role}
-        chatCount={chatMessages.length}
-        showChat={showChat}
-        onBack={handleBack}
-        onToggleChat={() => setShowChat(c => !c)}
-        onToggleHelp={() => setShowHelp(true)}
+        onBack={role !== 'selection' ? handleBack : undefined}
+        isHost={isHost}
+        onTogglePeers={() => setIsPeersOpen(!isPeersOpen)}
+        onToggleChat={() => setIsChatOpen(!isChatOpen)}
+        onShowFeatures={() => setIsFeaturesOpen(true)}
+        isChatOpen={isChatOpen}
+        isPeersOpen={isPeersOpen}
+        userName={viewerName}
+        onUpdateName={updateIdentity}
       />
 
       <main className="main-content">
         {role === 'selection' && (
-          <RoleSelection
-            viewerName={viewerName}
-            onViewerNameChange={setViewerName}
-            onHostClick={() => setRole('host')}
-            onJoinClick={handleJoinStream}
-            onScanClick={() => setShowScanner(true)}
-          />
+           <div className="glass-panel" style={{ maxWidth: '420px', margin: '40px auto', padding: '3rem 2rem', textAlign: 'center' }}>
+             <div style={{ marginBottom: '2rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+                <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.05)', borderRadius: '20px', border: '1px solid var(--glass-border)' }}>
+                  <Radio size={48} className="text-gradient" strokeWidth={2.5} />
+                </div>
+                <div>
+                  <h2 style={{ fontSize: '2rem', margin: 0 }}>Identify Yourself</h2>
+                  <p className="subtitle" style={{ margin: '0.5rem 0 0' }}>Join the network as a unique device.</p>
+                </div>
+             </div>
+             
+             <div style={{ textAlign: 'left', marginBottom: '2rem' }}>
+                <label className="label" style={{ marginBottom: '0.75rem', display: 'block', paddingLeft: '4px' }}>Display Name</label>
+                <input 
+                   type="text" 
+                   className="text-input" 
+                   value={viewerName} 
+                   onChange={(e) => setViewerName(e.target.value)} 
+                   placeholder="Enter your name..."
+                   autoFocus
+                />
+             </div>
+
+             <button className="btn btn-primary btn-large" style={{ width: '100%', height: '54px', fontSize: '1.1rem' }} onClick={() => {
+                updateIdentity(viewerName);
+                setRole('lobby');
+             }}>
+                Step into the Lobby
+             </button>
+           </div>
         )}
 
-        {role === 'host' && (
-          <HostDashboard
-            videoRef={videoRef}
-            localStream={localStream}
-            viewers={viewers}
-            joinUrl={joinUrl}
-            resolution={resolution}
-            fps={fps}
-            preferredCodec={preferredCodec}
-            privacyMode={privacyMode}
-            showChat={showChat}
-            showStats={showStats}
-            scaleMode={scaleMode}
-            stats={stats}
-            statsHistory={statsHistory}
-            chatMessages={chatMessages}
-            senderName={myName}
-            onStartBroadcast={() => startBroadcast(resolution, fps)}
-            onStopBroadcast={stopBroadcast}
-            onResolutionChange={setResolution}
-            onFpsChange={setFps}
-            onCodecChange={setPreferredCodec}
-            onPrivacyChange={setPrivacyMode}
-            onScaleCycle={handleScaleCycle}
-            onToggleStats={() => setShowStats(s => !s)}
-            onSendMessage={handleSendMessage}
-          />
-        )}
+        {role === 'lobby' && <Lobby rooms={lobbyState.rooms} />}
 
-        {role === 'viewer' && (
-          <ViewerDashboard
-            videoRef={videoRef}
-            remoteStream={remoteStream}
-            connectionStatus={connectionStatus}
-            hostId={hostId}
-            viewerName={viewerName}
-            showChat={showChat}
-            showStats={showStats}
-            scaleMode={scaleMode}
-            stats={stats}
-            statsHistory={statsHistory}
-            chatMessages={chatMessages}
-            senderName={myName}
-            onScaleCycle={handleScaleCycle}
-            onToggleStats={() => setShowStats(s => !s)}
-            onSendMessage={handleSendMessage}
-          />
+        {role === 'room' && roomState && (
+          isHost ? <HostRoom userName={viewerName} /> : <ViewerRoom userName={viewerName} />
         )}
       </main>
 
-      {showScanner && <QrScannerModal onScan={handleQrScan} onClose={() => setShowScanner(false)} />}
-      {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
+      <ModalManager 
+        isChatOpen={isChatOpen}
+        isPeersOpen={isPeersOpen}
+        isFeaturesOpen={isFeaturesOpen}
+        invitation={invitation}
+        banInfo={banInfo}
+        onCloseChat={() => setIsChatOpen(false)}
+        onClosePeers={() => setIsPeersOpen(false)}
+        onCloseFeatures={() => setIsFeaturesOpen(false)}
+        onAcceptInvitation={(roomId, hasPass) => {
+          const pass = hasPass ? prompt('Enter room password:') || '' : undefined;
+          joinRoom(roomId, pass);
+        }}
+        onDeclineInvitation={() => setInvitation(null)}
+        lobbyChatMessages={lobbyChatMessages}
+        onSendLobbyChat={(txt) => sendLobbyMessage(txt, viewerName)}
+        onlineUsers={lobbyState.onlineUsers}
+        selfId={socket?.id ?? null}
+      />
     </div>
   );
 }

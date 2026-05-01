@@ -1,7 +1,29 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import basicSsl from '@vitejs/plugin-basic-ssl';
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
-})
+  plugins: [
+    react(),
+    // basicSsl() is removed for now to allow easy mobile connection via HTTP
+  ],
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    // Note: We are using HTTP for the dev server to avoid mobile SSL issues
+    proxy: {
+      '/socket.io': {
+        target: 'https://127.0.0.1:3001',
+        ws: true,
+        secure: false,
+        changeOrigin: true
+      },
+      '/api': {
+        target: 'https://127.0.0.1:3001',
+        secure: false,
+        changeOrigin: true
+      }
+    }
+  },
+});

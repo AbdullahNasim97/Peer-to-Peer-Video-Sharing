@@ -23,6 +23,11 @@ Here is the current progress of the application's development.
 - ✅ **Back Navigation**: Clean "Back to Menu" button with proper WebRTC/media cleanup.
 - ✅ **NVENC/Hardware Detection**: Enhanced stats that show encoder/decoder implementation (NVENC, HW, SW badges).
 - ✅ **Viewer 2-Column Layout**: Video + sidebar grid eliminates empty space on large screens.
+- ✅ **Architectural Refactor & Audit**: 
+  - Decomposed monolithic hooks into specialized modules (`useLocalMedia`, `useMeshNetwork`).
+  - Implemented React Context for scalable state management.
+  - Separated Host and Viewer room logic into distinct components.
+  - Performed a complete codebase cleanup and security audit.
 
 ## Upcoming Tasks
 - ⬜ Implement mDNS/ZeroConf network discovery (broadcast app presence on LAN).

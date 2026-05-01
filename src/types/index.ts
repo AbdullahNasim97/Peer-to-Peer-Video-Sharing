@@ -1,12 +1,32 @@
 // ─── Shared application types ──────────────────────────────────────────────
 
-export type Role = 'selection' | 'host' | 'viewer';
+export type Role = 'selection' | 'lobby' | 'room';
 export type ScaleMode = 'fit' | 'fill' | 'stretch';
 
-export interface Viewer {
+export interface RoomParticipant {
   id: string;
   name: string;
-  state: string;
+  fingerprint: string | null;
+  isHost: boolean;
+  micEnabled: boolean;
+  isMutedByHost: boolean;
+  /** 'online' | 'offline' — set by server during reconnect grace period */
+  status: 'online' | 'offline';
+}
+
+export interface RoomSettings {
+  allowMic: boolean;
+  allowChatLinks: boolean;
+}
+
+export interface RoomState {
+  id: string;
+  isLocked: boolean;
+  hostId: string;
+  participants: RoomParticipant[];
+  isBroadcasting: boolean;
+  broadcasterId: string | null;
+  settings: RoomSettings;
 }
 
 export interface StreamStats {

@@ -3,10 +3,18 @@
  * Pure functions — no side effects, no React, no DOM.
  */
 
-export const SIGNALING_SERVER = `http://${window.location.hostname}:3001`;
+/**
+ * Signaling server URL.
+ * We now use a Vite Proxy to route requests through port 5173.
+ * This allows us to bypass SSL certificate warnings for the signaling server.
+ */
+export const SIGNALING_SERVER = window.location.origin;
 
 export const ICE_SERVERS: RTCIceServer[] = [
+  // Multiple Google STUN servers for resilience
   { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
 ];
 
 /** Codec priority when the user selects "Auto". */
@@ -18,9 +26,9 @@ const AUTO_PRIORITY = ['video/H264', 'video/HEVC', 'video/H265', 'video/AV1'];
  * Otherwise, moves the preferred codec to the top.
  */
 export function sortCodecs(
-  codecs: RTCRtpCodecCapability[],
+  codecs: any[],
   preferredCodec: string,
-): RTCRtpCodecCapability[] {
+): any[] {
   if (preferredCodec !== 'auto') {
     return [...codecs].sort((a, b) => {
       const pref = preferredCodec.toLowerCase();
@@ -42,5 +50,10 @@ export function sortCodecs(
   });
 }
 
-/** Max video bitrate (bits/s) applied to every outbound sender. */
-export const MAX_VIDEO_BITRATE = 12_000_000; // 12 Mbps
+/**
+ * Max video bitrate (bits/s).
+ * 8 Mbps is the sweet spot for 1080p on LAN — it saturates a ~100Mbps WiFi
+ * link between a few devices without causing packet loss that causes lag.
+ * The user can push higher via quality controls; this is just the default cap.
+ */
+export const MAX_VIDEO_BITRATE = 8_000_000; // 8 Mbps

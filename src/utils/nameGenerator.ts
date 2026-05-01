@@ -30,14 +30,32 @@ const NOUNS = [
   'Walrus', 'Warden', 'Wolf', 'Wraith', 'Yak', 'Zephyr',
 ];
 
+const ROOM_ADJECTIVES = [
+  'Cozy', 'Grand', 'Secret', 'Vintage', 'Modern', 'Sunny', 'Hidden', 
+  'Neon', 'Golden', 'Silver', 'Quiet', 'Rusty', 'Velvet', 'Electric',
+  'Jackie\'s', 'Hollywood', 'Retro', 'Breezy', 'Cozy', 'Elite'
+];
+
+const ROOM_NOUNS = [
+  'Couch Room', 'Dining Room', 'Studio', 'Lounge', 'Theater', 'Den', 
+  'Suite', 'Corner', 'Balcony', 'Loft', 'Gallery', 'Basement', 'Hub',
+  'Cinema', 'Nook', 'Parlor', 'Observatory', 'Library'
+];
+
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
 /**
  * Returns a random two-word device name like "Scarlet Fox" or "Neon Panda".
- * Each call generates a new combination from ~4,500 possible pairs.
  */
 export function generateDeviceName(): string {
   return `${pick(ADJECTIVES)} ${pick(NOUNS)}`;
+}
+
+/**
+ * Returns a random room name like "Jackie's Couch Room" or "Hollywood Studio".
+ */
+export function generateRoomName(): string {
+  return `${pick(ROOM_ADJECTIVES)} ${pick(ROOM_NOUNS)}`;
 }

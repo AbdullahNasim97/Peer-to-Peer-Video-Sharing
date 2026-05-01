@@ -5,6 +5,7 @@ export interface ChatMessage {
   from: string;
   text: string;
   timestamp: number;
+  fromId?: string;
   isSelf?: boolean;
 }
 
@@ -12,9 +13,29 @@ interface ChatPanelProps {
   messages: ChatMessage[];
   onSend: (text: string) => void;
   senderName: string;
+  allowLinks?: boolean;
 }
 
-export function ChatPanel({ messages, onSend, senderName }: ChatPanelProps) {
+function LinkPreview({ url }: { url: string }) {
+  try {
+    const domain = new URL(url).hostname;
+    const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
+    
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" className="link-preview-card">
+        <img src={faviconUrl} alt="" className="link-preview-icon" />
+        <div className="link-preview-info">
+          <span className="link-preview-domain">{domain}</span>
+          <span className="link-preview-url">{url}</span>
+        </div>
+      </a>
+    );
+  } catch (e) {
+    return <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
+  }
+}
+
+export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: ChatPanelProps) {
   const [input, setInput] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -44,11 +65,37 @@ export function ChatPanel({ messages, onSend, senderName }: ChatPanelProps) {
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
+  const renderTextWithLinks = (text: string) => {
+    const urlRegex = /(https?:\/\/[^\s]+)/g;
+    
+    if (!allowLinks) {
+      return <p className="chat-text">{text}</p>;
+    }
+
+    const parts = text.split(urlRegex);
+    const urlsFound: string[] = text.match(urlRegex) || [];
+
+    return (
+      <>
+        <p className="chat-text">
+          {parts.map((part, i) => 
+            urlRegex.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part
+          )}
+        </p>
+        {urlsFound.length > 0 && (
+          <div className="link-previews">
+            {Array.from(new Set(urlsFound)).map((url, i) => <LinkPreview key={i} url={url} />)}
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="chat-panel">
       <div className="chat-header">
         <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-          💬 Chat
+          💬 {senderName === 'Lobby' ? 'Lobby Chat' : 'Chat'}
         </span>
       </div>
 
@@ -64,7 +111,7 @@ export function ChatPanel({ messages, onSend, senderName }: ChatPanelProps) {
               <span className="chat-sender">{msg.isSelf ? 'You' : msg.from}</span>
               <span className="chat-time">{formatTime(msg.timestamp)}</span>
             </div>
-            <p className="chat-text">{msg.text}</p>
+            {renderTextWithLinks(msg.text)}
           </div>
         ))}
       </div>
