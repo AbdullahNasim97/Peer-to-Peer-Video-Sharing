@@ -1,4 +1,4 @@
-import { ArrowLeft, Radio, Monitor, Users, MessageSquare, Zap } from 'lucide-react';
+import { ArrowLeft, Monitor, Users, MessageSquare, Zap, HelpCircle, Edit2, Palette } from 'lucide-react';
 import type { Role } from '../types';
 
 interface HeaderProps {
@@ -8,10 +8,12 @@ interface HeaderProps {
   onTogglePeers?: () => void;
   onToggleChat?: () => void;
   onShowFeatures?: () => void;
+  onShowHelp?: () => void;
+  onEditName?: () => void;
+  onOpenTheme?: () => void;
   isChatOpen?: boolean;
   isPeersOpen?: boolean;
   userName?: string;
-  onUpdateName?: (name: string) => void;
 }
 
 export function Header({ 
@@ -20,29 +22,40 @@ export function Header({
   onTogglePeers, 
   onToggleChat, 
   onShowFeatures,
+  onShowHelp,
+  onEditName,
+  onOpenTheme,
   isChatOpen,
   isPeersOpen,
-  userName,
-  onUpdateName
+  userName
 }: HeaderProps) {
   const isActive = role !== 'selection';
   const isLobby = role === 'lobby';
 
   return (
-    <header className="glass-panel header">
+    <header className="header">
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         {isActive && (
-          <button className="btn btn-icon" title="Back to Menu" onClick={onBack} style={{ width: '34px', height: '34px' }}>
-            <ArrowLeft size={17} />
+          <button className="btn btn-icon" title="Back" onClick={onBack} style={{ width: '32px', height: '32px' }}>
+            <ArrowLeft size={16} />
           </button>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Radio size={24} className="text-gradient" />
-          <h1 className="text-gradient" style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800 }}>Bridgelet</h1>
+          <img 
+            src="/logo.png" 
+            alt="Fluxcast" 
+            style={{ width: '24px', height: '24px', borderRadius: '5px', objectFit: 'cover' }} 
+          />
+          <span className="brand-title" style={{ fontSize: '1rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+            Fluxcast
+          </span>
+          <span className="badge" style={{ fontSize: '0.68rem', padding: '1px 6px', color: 'var(--text-secondary)', background: 'var(--bg-elevated)', border: '1px solid var(--border-default)' }}>
+            LAN
+          </span>
         </div>
       </div>
 
-      <nav className="header-nav" style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+      <nav className="header-nav">
         {isActive && (
           <>
             <button 
@@ -50,53 +63,85 @@ export function Header({
               onClick={isLobby ? undefined : onBack}
               title="Browse Rooms"
             >
-              <Monitor size={18} />
+              <Monitor size={15} />
               <span>Rooms</span>
             </button>
 
             <button 
               className={`nav-btn ${isPeersOpen ? 'active' : ''}`} 
               onClick={onTogglePeers}
-              title="Online Peers"
+              title="Connected LAN Peers"
             >
-              <Users size={18} />
+              <Users size={15} />
               <span>Peers</span>
             </button>
 
             <button 
               className={`nav-btn ${isChatOpen ? 'active' : ''}`} 
               onClick={onToggleChat}
-              title="Universal Chat"
+              title="Network Chat"
             >
-              <MessageSquare size={18} />
+              <MessageSquare size={15} />
               <span>Chat</span>
             </button>
 
-            <div style={{ width: '1px', height: '24px', background: 'var(--glass-border)', margin: '0 5px' }} />
+            <div style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 4px' }} />
+
+            <button 
+              className="nav-btn" 
+              onClick={onShowHelp}
+              title="Setup Guide & Tips"
+            >
+              <HelpCircle size={15} />
+              <span>Help</span>
+            </button>
 
             <button 
               className="nav-btn" 
               onClick={onShowFeatures}
               title="Features"
             >
-              <Zap size={18} />
+              <Zap size={15} />
               <span>Features</span>
+            </button>
+
+            <button 
+              className="nav-btn" 
+              onClick={onOpenTheme}
+              title="Change Visual Theme"
+            >
+              <Palette size={15} />
+              <span>Theme</span>
             </button>
 
             {userName && (
               <button 
-                className="nav-btn" 
-                onClick={() => {
-                  const newName = prompt('Enter new display name:', userName);
-                  if (newName && newName !== userName) onUpdateName?.(newName);
+                className="btn" 
+                onClick={onEditName}
+                title="Click to rename yourself"
+                style={{ 
+                  padding: '5px 10px', 
+                  fontSize: '0.8rem', 
+                  background: 'var(--bg-elevated)', 
+                  borderColor: 'var(--border-default)',
+                  gap: '6px'
                 }}
-                title="Change Name"
-                style={{ background: 'rgba(129, 140, 248, 0.1)', color: 'var(--accent-color)' }}
               >
                 <span>{userName}</span>
+                <Edit2 size={11} color="var(--text-muted)" />
               </button>
             )}
           </>
+        )}
+        {!isActive && onOpenTheme && (
+          <button 
+            className="nav-btn" 
+            onClick={onOpenTheme}
+            title="Change Visual Theme"
+          >
+            <Palette size={15} />
+            <span>Theme</span>
+          </button>
         )}
       </nav>
     </header>

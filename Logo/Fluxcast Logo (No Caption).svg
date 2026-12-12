@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E1B4B" />
+    </linearGradient>
+
+    <!-- Primary Stream/Cast Gradient -->
+    <linearGradient id="fluxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06B6D4" />
+      <stop offset="50%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+
+    <!-- Glow Effect Filter -->
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- Rounded App Icon Background -->
+  <rect width="400" height="400" rx="90" fill="url(#bgGrad)" />
+
+  <!-- Subtle Local Network Grid / Waves in Background -->
+  <g opacity="0.15">
+    <circle cx="200" cy="200" r="130" fill="none" stroke="#38BDF8" stroke-width="2" stroke-dasharray="6 6" />
+    <circle cx="200" cy="200" r="95" fill="none" stroke="#38BDF8" stroke-width="1.5" />
+  </g>
+
+  <!-- Central Logo Mark: Screen + Local Cast Waves (Centered) -->
+  <g transform="translate(0, -20)">
+    <!-- Outer Glow Layer -->
+    <g filter="url(#glow)" opacity="0.4">
+      <path d="M 130 150 Q 200 110 270 150" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+      <path d="M 150 180 Q 200 150 250 180" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+    </g>
+
+    <!-- Local Wi-Fi / Cast Arcs (Top) -->
+    <path d="M 160 145 C 180 130, 220 130, 240 145" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+    <path d="M 180 165 C 190 158, 210 158, 220 165" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+
+    <!-- Main Screen Frame (Representing Display / Sharing) -->
+    <rect x="120" y="180" width="160" height="105" rx="16" fill="none" stroke="url(#fluxGrad)" stroke-width="10" />
+
+    <!-- Screen Inner Display / Fluid Wave ("Flux") -->
+    <path d="M 136 210 Q 170 240 200 215 T 264 210 L 264 260 C 264 268 258 274 250 274 L 150 274 C 142 274 136 268 136 260 Z" fill="url(#fluxGrad)" opacity="0.25" />
+    
+    <!-- Dynamic Flow Wave inside Screen -->
+    <path d="M 136 230 Q 165 200 200 230 T 264 220" fill="none" stroke="url(#fluxGrad)" stroke-width="6" stroke-linecap="round" />
+
+    <!-- Screen Stand Base -->
+    <path d="M 175 285 L 225 285" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+    <path d="M 200 285 L 200 310" fill="none" stroke="url(#fluxGrad)" stroke-width="8" stroke-linecap="round" />
+  </g>
+</svg>

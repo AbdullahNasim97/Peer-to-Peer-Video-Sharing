@@ -28,3 +28,31 @@ graphify-out
 
 # Local SSL Certificates
 server/certs/*.pem
+
+# --- added during repo cleanup 2026-12-12 ---
+node_modules/
+.venv/
+venv/
+__pycache__/
+dist/
+build/
+.next/
+target/
+.gradle/
+.claude/worktrees/
+.tmp/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.keystore
+*.jks
+*.p12
+*.pfx
+.session_secret
+api-token
+*.apk
+*.jar
+/app-debug.apk
+/fluxcast-dev-client.apk

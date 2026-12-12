@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send } from 'lucide-react';
+import { Send, ExternalLink } from 'lucide-react';
 
 export interface ChatMessage {
   from: string;
@@ -19,11 +19,11 @@ interface ChatPanelProps {
 function LinkPreview({ url }: { url: string }) {
   try {
     const domain = new URL(url).hostname;
-    const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-    
     return (
       <a href={url} target="_blank" rel="noopener noreferrer" className="link-preview-card">
-        <img src={faviconUrl} alt="" className="link-preview-icon" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', flexShrink: 0 }}>
+          <ExternalLink size={13} color="var(--accent-color)" />
+        </div>
         <div className="link-preview-info">
           <span className="link-preview-domain">{domain}</span>
           <span className="link-preview-url">{url}</span>
@@ -65,21 +65,31 @@ export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: C
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  const renderTextWithLinks = (text: string) => {
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
+  const decodeEntities = (str: string) => {
+    return str
+      .replace(/&amp;/g, '&')
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>');
+  };
+
+  const renderTextWithLinks = (rawText: string) => {
+    const text = decodeEntities(rawText);
+    const urlPattern = /(https?:\/\/[^\s]+)/gi;
     
     if (!allowLinks) {
       return <p className="chat-text">{text}</p>;
     }
 
-    const parts = text.split(urlRegex);
-    const urlsFound: string[] = text.match(urlRegex) || [];
+    const parts = text.split(urlPattern);
+    const urlsFound: string[] = text.match(urlPattern) || [];
 
     return (
       <>
         <p className="chat-text">
           {parts.map((part, i) => 
-            urlRegex.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part
+            /^https?:\/\//i.test(part) ? <a key={i} href={part} target="_blank" rel="noopener noreferrer">{part}</a> : part
           )}
         </p>
         {urlsFound.length > 0 && (
@@ -94,8 +104,8 @@ export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: C
   return (
     <div className="chat-panel">
       <div className="chat-header">
-        <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: 'var(--text-muted)', fontWeight: 600 }}>
-          💬 {senderName === 'Lobby' ? 'Lobby Chat' : 'Chat'}
+        <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', fontWeight: 600 }}>
+          {senderName === 'Lobby' ? 'Network Lobby Chat' : 'Room Chat'}
         </span>
       </div>
 
@@ -106,7 +116,7 @@ export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: C
           </p>
         )}
         {messages.map((msg, i) => (
-          <div key={i} className={`chat-bubble ${msg.isSelf ? 'self' : 'other'}`}>
+          <div key={`${msg.timestamp}-${msg.fromId || msg.from}-${i}`} className={`chat-bubble ${msg.isSelf ? 'self' : 'other'}`}>
             <div className="chat-bubble-header">
               <span className="chat-sender">{msg.isSelf ? 'You' : msg.from}</span>
               <span className="chat-time">{formatTime(msg.timestamp)}</span>

@@ -43,43 +43,45 @@ export function FeaturesModal({ isOpen, onClose }: FeaturesModalProps) {
 
   return (
     <div className="modal-overlay" style={{ zIndex: 10000 }} onClick={onClose}>
-      <div className="glass-panel modal-content" style={{ maxWidth: '700px', width: '90%' }} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '1.8rem' }}>
-            <Zap size={28} className="text-gradient" /> Bridgelet Features
+      <div className="modal-content" style={{ maxWidth: '680px', width: '92%' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.25rem' }}>
+            <Zap size={20} color="var(--brand-light)" /> Fluxcast Capabilities
           </h2>
           <button className="btn btn-icon" onClick={onClose}>
-            <X size={20} />
+            <X size={16} />
           </button>
         </div>
 
         <div className="features-grid" style={{ 
           display: 'grid', 
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', 
-          gap: '1.5rem' 
+          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', 
+          gap: '1rem',
+          maxHeight: '65vh',
+          overflowY: 'auto',
+          paddingRight: '4px'
         }}>
           {features.map((f, i) => (
             <div key={i} className="feature-card" style={{ 
-              padding: '1.5rem', 
-              background: 'rgba(255,255,255,0.03)', 
-              borderRadius: '16px',
-              border: '1px solid var(--glass-border)',
-              transition: 'transform 0.3s ease'
+              padding: '1.25rem', 
+              background: 'var(--bg-elevated)', 
+              borderRadius: 'var(--radius-lg)',
+              border: '1px solid var(--border-subtle)',
             }}>
-              <div style={{ color: 'var(--accent-color)', marginBottom: '1rem' }}>
+              <div style={{ color: 'var(--brand-light)', marginBottom: '0.75rem' }}>
                 {f.icon}
               </div>
-              <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem' }}>{f.title}</h4>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              <h4 style={{ margin: '0 0 0.35rem 0', fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)' }}>{f.title}</h4>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
                 {f.desc}
               </p>
             </div>
           ))}
         </div>
 
-        <div style={{ marginTop: '2.5rem', textAlign: 'center' }}>
-           <button className="btn btn-primary" style={{ padding: '12px 32px' }} onClick={onClose}>
-             Got it
+        <div style={{ marginTop: '1.5rem', textAlign: 'center' }}>
+           <button className="btn btn-primary" style={{ padding: '8px 28px' }} onClick={onClose}>
+             Close
            </button>
         </div>
       </div>

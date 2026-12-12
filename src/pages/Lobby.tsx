@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { Users, Plus, Shield, MonitorPlay, QrCode } from 'lucide-react';
+import { 
+  Users, 
+  Radio, 
+  MonitorPlay, 
+  QrCode, 
+  Lock, 
+  ArrowRight
+} from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
 import { useNotification } from '../context/NotificationContext';
 import { QRCodeModal } from '../components/QRCodeModal';
@@ -21,131 +28,223 @@ export function Lobby({ rooms }: LobbyProps) {
   
   const [newRoomId, setNewRoomId] = useState('');
   const [newRoomPass, setNewRoomPass] = useState('');
+  const [joinRoomId, setJoinRoomId] = useState('');
+  const [joinRoomPass, setJoinRoomPass] = useState('');
   const [isQrOpen, setIsQrOpen] = useState(false);
-  const [joinPass, setJoinPass] = useState<{ [key: string]: string }>({});
+  const [roomListPass, setRoomListPass] = useState<{ [key: string]: string }>({});
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const finalRoomName = newRoomId.trim() || `stream-${Math.floor(1000 + Math.random() * 9000)}`;
+    createRoom(finalRoomName, newRoomPass.trim());
+  };
+
+  const handleManualJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinRoomId.trim()) return;
+    joinRoom(joinRoomId.trim(), joinRoomPass.trim());
+    notify(`Connecting to ${joinRoomId.trim()}...`, 'info');
+  };
 
   return (
     <>
-      <div className="lobby-container" style={{ maxWidth: '800px', margin: '0 auto', padding: '2rem', display: 'flex', flexDirection: 'column', gap: '2.5rem' }}>
-        <header style={{ textAlign: 'center' }}>
-          <h2 className="text-gradient" style={{ fontSize: '2.8rem', marginBottom: '0.5rem', fontWeight: 800 }}>Bridgelet Rooms</h2>
-          <p className="subtitle">Launch a new session or join an existing broadcast on your network.</p>
-
-          {/* QR Code Button */}
-          <button
-            className="btn btn-primary"
-            style={{ marginTop: '1rem', gap: '8px' }}
-            onClick={() => setIsQrOpen(true)}
-          >
-            <QrCode size={16} /> Join from Phone
-          </button>
-        </header>
-
-        {/* Hosting Section */}
-        <div className="create-room-box glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '1.5rem' }}>
-            <div style={{ padding: '10px', background: 'rgba(129, 140, 248, 0.1)', borderRadius: '12px' }}>
-               <Plus size={24} color="var(--accent-color)" />
-            </div>
-            <h3 style={{ margin: 0, fontSize: '1.4rem' }}>Start a New Broadcast</h3>
-          </div>
-          
-          <div className="create-room-form">
-            <input 
-              id="room-name-input"
-              type="text" 
-              placeholder="Room Name (Leave blank for random)" 
-              className="text-input"
-              value={newRoomId}
-              onChange={(e) => setNewRoomId(e.target.value)}
-            />
-            <input 
-              type="password" 
-              placeholder="Password (Optional)" 
-              className="text-input"
-              value={newRoomPass}
-              onChange={(e) => setNewRoomPass(e.target.value)}
-            />
-            <button 
-              className="btn btn-primary btn-large" 
-              style={{ padding: '0 25px' }} 
-              onClick={() => {
-                createRoom(newRoomId, newRoomPass);
-                notify('Creating room...', 'info');
-              }}
-            >
-              Host Now
-            </button>
-          </div>
-        </div>
-
-        {/* Rooms Section */}
-        <div className="rooms-section" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '1.2rem' }}>
-              <MonitorPlay size={20} className="text-gradient" /> Live on Network 
-            </h3>
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{rooms.length} active sessions</span>
-          </div>
-
-          <div className="room-list" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {rooms.length === 0 ? (
-              <div className="empty-state glass-panel" style={{ padding: '5rem 2rem', textAlign: 'center', borderStyle: 'dashed' }}>
-                <Users size={48} style={{ opacity: 0.1, marginBottom: '1.5rem' }} />
-                <p style={{ opacity: 0.6, fontSize: '1rem' }}>The network is quiet. Be the first to start a broadcast!</p>
-              </div>
-            ) : (
-              rooms.map(room => (
-                <div key={room.id} className="room-card glass-panel" style={{ 
-                  padding: '1.5rem', 
-                  display: 'flex', 
-                  justifyContent: 'space-between', 
-                  alignItems: 'center',
-                  transition: 'transform 0.2s ease'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-                    <div style={{ width: '48px', height: '48px', background: 'rgba(255,255,255,0.05)', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <MonitorPlay size={24} color={room.isBroadcasting ? 'var(--success-color)' : 'var(--text-muted)'} />
-                    </div>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        {room.id}
-                        {room.isLocked && <span title="Password Protected"><Shield size={14} color="var(--warning-color)" /></span>}
-                        {room.isBroadcasting && <span className="badge badge-live" style={{ fontSize: '0.6rem' }}>LIVE</span>}
-                      </h4>
-                      <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Users size={14} /> {room.participantsCount} participants
-                      </p>
-                    </div>
+      <div className="lobby-clean-container">
+        {/* Main Two-Column Layout */}
+        <div className="lobby-clean-grid">
+          {/* ── Left Column: Host a Stream ── */}
+          <div className="lobby-clean-col">
+            <div className="clean-panel">
+              <div className="panel-header">
+                <div className="panel-title-group">
+                  <div className="panel-icon-wrap">
+                    <Radio size={16} />
                   </div>
-                  
-                  <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                    {room.isLocked && (
-                      <input 
-                        type="password" 
-                        placeholder="Key" 
-                        className="text-input" 
-                        style={{ width: '100px', padding: '8px 12px' }}
-                        value={joinPass[room.id] || ''}
-                        onChange={(e) => setJoinPass(prev => ({ ...prev, [room.id]: e.target.value }))}
-                      />
-                    )}
-                    <button 
-                      className="btn btn-primary" 
-                      style={{ padding: '10px 25px' }} 
-                      onClick={() => {
-                        joinRoom(room.id, joinPass[room.id]);
-                        notify('Joining room...', 'info');
-                      }}
-                    >
-                      Join Room
-                    </button>
+                  <div>
+                    <h3 className="panel-title">Host a Broadcast</h3>
+                    <p className="panel-desc">Share your screen or application window across your LAN</p>
                   </div>
                 </div>
-              ))
-            )}
+              </div>
+
+              <form className="clean-form" onSubmit={handleCreate}>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="host-room-name">Room Name</label>
+                  <input
+                    id="host-room-name"
+                    type="text"
+                    className="clean-input"
+                    placeholder="e.g. Design Sync (or leave blank to auto-generate)"
+                    value={newRoomId}
+                    onChange={(e) => setNewRoomId(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="host-room-pass">Password (Optional)</label>
+                  <div className="input-with-icon">
+                    <input
+                      id="host-room-pass"
+                      type="password"
+                      className="clean-input"
+                      placeholder="Require password to watch"
+                      value={newRoomPass}
+                      onChange={(e) => setNewRoomPass(e.target.value)}
+                    />
+                    <Lock size={14} className="input-icon-right" />
+                  </div>
+                </div>
+
+                <button type="submit" className="btn btn-primary clean-action-btn">
+                  <Radio size={15} />
+                  <span>Start Broadcasting</span>
+                </button>
+              </form>
+
+              {/* Mobile Pairing Quick Action */}
+              <div className="pairing-callout">
+                <div className="pairing-callout-text">
+                  <span className="pairing-title">Mobile Pairing</span>
+                  <span className="pairing-desc">Scan a QR code to watch on your phone or tablet</span>
+                </div>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary pairing-btn"
+                  onClick={() => setIsQrOpen(true)}
+                >
+                  <QrCode size={14} />
+                  <span>Show QR</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Direct Join Panel */}
+            <div className="clean-panel">
+              <div className="panel-header">
+                <div className="panel-title-group">
+                  <div className="panel-icon-wrap">
+                    <ArrowRight size={16} />
+                  </div>
+                  <div>
+                    <h3 className="panel-title">Direct Join</h3>
+                    <p className="panel-desc">Connect directly to an existing room name</p>
+                  </div>
+                </div>
+              </div>
+
+              <form className="direct-join-clean-form" onSubmit={handleManualJoin}>
+                <input
+                  type="text"
+                  className="clean-input"
+                  placeholder="Room name..."
+                  value={joinRoomId}
+                  onChange={(e) => setJoinRoomId(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="clean-input pass-input"
+                  placeholder="Pass"
+                  value={joinRoomPass}
+                  onChange={(e) => setJoinRoomPass(e.target.value)}
+                />
+                <button type="submit" className="btn btn-secondary" disabled={!joinRoomId.trim()}>
+                  <span>Join</span>
+                </button>
+              </form>
+            </div>
+          </div>
+
+          {/* ── Right Column: Active Streams on LAN ── */}
+          <div className="lobby-clean-col">
+            <div className="clean-panel flex-1">
+              <div className="panel-header">
+                <div className="panel-title-group">
+                  <div className="panel-icon-wrap">
+                    <MonitorPlay size={16} />
+                  </div>
+                  <div>
+                    <h3 className="panel-title">Active Broadcasts</h3>
+                    <p className="panel-desc">Discovered sessions on your local subnet</p>
+                  </div>
+                </div>
+                <span className="clean-count-badge">
+                  {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'} online
+                </span>
+              </div>
+
+              <div className="clean-room-list">
+                {rooms.length === 0 ? (
+                  <div className="clean-empty-state">
+                    <div className="empty-icon-circle">
+                      <MonitorPlay size={24} />
+                    </div>
+                    <p className="empty-title">No active broadcast sessions found</p>
+                    <p className="empty-desc">
+                      Start a broadcast using the form on the left, or wait for another peer to begin streaming.
+                    </p>
+                  </div>
+                ) : (
+                  rooms.map((room) => (
+                    <div key={room.id} className="clean-room-card">
+                      <div className="room-card-info">
+                        <div className="room-card-title-row">
+                          <h4 className="room-card-name">{room.id}</h4>
+                          {room.isLocked && (
+                            <span className="room-lock-tag" title="Password Protected">
+                              <Lock size={12} />
+                            </span>
+                          )}
+                          <span className={room.isBroadcasting ? "badge badge-live" : "badge"}>
+                            {room.isBroadcasting ? 'LIVE' : 'LOBBY'}
+                          </span>
+                        </div>
+                        <div className="room-card-meta">
+                          <Users size={12} />
+                          <span>{room.participantsCount} {room.participantsCount === 1 ? 'viewer' : 'viewers'}</span>
+                        </div>
+                      </div>
+
+                      <div className="room-card-actions">
+                        {room.isLocked && (
+                          <input
+                            type="password"
+                            placeholder="Password"
+                            className="clean-input room-pass-input"
+                            value={roomListPass[room.id] || ''}
+                            onChange={(e) => setRoomListPass(prev => ({ ...prev, [room.id]: e.target.value }))}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            joinRoom(room.id, roomListPass[room.id]);
+                            notify(`Connecting to ${room.id}...`, 'info');
+                          }}
+                        >
+                          <span>Connect</span>
+                          <ArrowRight size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
         </div>
+
+        {/* Clean, Honest Bottom Status Bar */}
+        <footer className="clean-footer-bar">
+          <div className="footer-left">
+            <span className="status-dot green" />
+            <span className="footer-text">Local Signaling Online</span>
+            <span className="footer-sep">•</span>
+            <span className="footer-muted">Direct Peer-to-Peer Mesh</span>
+          </div>
+          <div className="footer-right">
+            <span className="footer-muted">Zero Cloud Relay • End-to-End Local</span>
+          </div>
+        </footer>
       </div>
 
       <QRCodeModal isOpen={isQrOpen} onClose={() => setIsQrOpen(false)} />

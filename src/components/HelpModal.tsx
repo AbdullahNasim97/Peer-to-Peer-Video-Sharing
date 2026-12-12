@@ -11,14 +11,16 @@ interface HelpModalProps {
 export function HelpModal({ onClose }: HelpModalProps) {
   return (
     <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="glass-panel modal-content" style={{ position: 'relative' }}>
-        <button className="btn btn-icon" onClick={onClose} style={{ position: 'absolute', top: '16px', right: '16px', width: '34px', height: '34px' }}>
+      <div className="modal-content" style={{ position: 'relative', maxWidth: '560px', maxHeight: 'calc(100dvh - 3rem)', overflowY: 'auto' }}>
+        <button className="btn btn-icon" onClick={onClose} style={{ position: 'absolute', top: '16px', right: '16px', width: '32px', height: '32px' }}>
           <X size={16} />
         </button>
 
-        <h2 className="text-gradient">Setup Guide</h2>
+        <h2 style={{ fontSize: '1.25rem', fontWeight: 700, margin: '0 0 1.25rem 0', color: 'var(--text-primary)' }}>Fluxcast Setup Guide</h2>
 
-        <h3><Wifi size={18} /> Getting Connected</h3>
+        <h3 style={{ fontSize: '0.95rem', fontWeight: 600, margin: '1rem 0 0.5rem 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Wifi size={16} color="var(--brand-light)" /> Getting Connected
+        </h3>
         <p>Both devices must be on the <strong>same Wi-Fi network</strong> or connected via a <strong>mobile hotspot</strong>.</p>
         <ol>
           <li>Start the signaling server: <code style={{ background: 'rgba(0,0,0,0.3)', padding: '2px 6px', borderRadius: '4px', fontSize: '0.8rem' }}>npm run server</code></li>

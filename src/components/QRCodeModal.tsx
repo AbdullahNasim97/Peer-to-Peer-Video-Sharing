@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Component, type ReactNode, type ComponentType } from 'react';
 import QRCode from 'react-qr-code';
 import { X, Wifi, Copy, Check, AlertTriangle } from 'lucide-react';
 import { SIGNALING_SERVER } from '../lib/webrtcConfig';
@@ -14,6 +14,56 @@ interface QRCodeModalProps {
   onClose: () => void;
 }
 
+// Robust CJS/ESM interop across Vite 8, Rolldown, Electron, and browser environments
+const QRCodeComponent: ComponentType<any> | null = (() => {
+  const raw: any = QRCode;
+  if (!raw) return null;
+  // If it's already a valid React component (forwardRef object with $$typeof, class, or function)
+  if (raw.$$typeof || typeof raw === 'function') {
+    return raw;
+  }
+  // If wrapped in .default by CJS bundler interop
+  if (raw.default && (raw.default.$$typeof || typeof raw.default === 'function')) {
+    return raw.default;
+  }
+  // If wrapped in .QRCode
+  if (raw.QRCode && (raw.QRCode.$$typeof || typeof raw.QRCode === 'function')) {
+    return raw.QRCode;
+  }
+  return raw.default || raw;
+})();
+
+interface QRCodeErrorBoundaryProps {
+  children: ReactNode;
+  fallback: ReactNode;
+}
+
+interface QRCodeErrorBoundaryState {
+  hasError: boolean;
+}
+
+class QRCodeErrorBoundary extends Component<QRCodeErrorBoundaryProps, QRCodeErrorBoundaryState> {
+  constructor(props: QRCodeErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): QRCodeErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: any) {
+    console.warn('[QRCodeModal] QR rendering failed:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
 export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo | null>(null);
   const [selectedIp, setSelectedIp] = useState<string>('');
@@ -25,93 +75,116 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
     setError(null);
 
     fetch(`${SIGNALING_SERVER}/api/network-info`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((data: NetworkInfo) => {
-        setNetworkInfo(data);
+        const ips = Array.isArray(data?.ips) && data.ips.length > 0 ? data.ips : ['127.0.0.1'];
+        setNetworkInfo({ ips, port: data?.port || 3001, protocol: data?.protocol || 'https' });
         // Pre-select the IP that matches the current page's host, if available
         const currentHostIp = window.location.hostname;
-        const matched = data.ips.find((ip) => ip === currentHostIp) ?? data.ips[0];
-        setSelectedIp(matched || '');
+        const matched = ips.find((ip) => ip === currentHostIp) ?? ips[0];
+        setSelectedIp(matched || '127.0.0.1');
       })
-      .catch(() => {
-        setError('Could not reach the signaling server. Make sure it is running.');
+      .catch((err) => {
+        console.warn('[QRCodeModal] Failed to fetch network-info, falling back to local address:', err);
+        const fallbackHost = (window.location.hostname && window.location.hostname !== 'localhost') ? window.location.hostname : '127.0.0.1';
+        setNetworkInfo({ ips: [fallbackHost], port: 3001, protocol: 'https' });
+        setSelectedIp(fallbackHost);
       });
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  // The QR code points to the frontend (Vite, port 5173) on the selected IP
-  const appUrl = selectedIp
-    ? `https://${selectedIp}:5173`
-    : window.location.origin;
+  // The QR code points to the frontend using the active protocol and port on the selected IP
+  const isHttps = window.location.protocol === 'https:';
+  const protocol = isHttps ? 'https:' : 'http:';
+  const port = window.location.port ? `:${window.location.port}` : (isHttps ? '' : ':5173');
+  const host = selectedIp || (window.location.hostname && window.location.hostname !== 'localhost' ? window.location.hostname : '127.0.0.1');
+  const appUrl = `${protocol}//${host}${port}`;
 
   const handleCopy = () => {
+    if (!appUrl) return;
     navigator.clipboard.writeText(appUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }).catch(() => {
+      // Fallback if clipboard API is restricted
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     });
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div
+      className="modal-overlay"
+      style={{ zIndex: 10000 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div
-        className="glass-panel"
+        className="modal-content"
         onClick={(e) => e.stopPropagation()}
         style={{
           width: '380px',
-          padding: '2rem',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '1.5rem',
+          gap: '1.25rem',
           position: 'relative',
         }}
       >
         <button
+          type="button"
           className="btn btn-icon"
           onClick={onClose}
           style={{ position: 'absolute', top: '1rem', right: '1rem' }}
+          aria-label="Close"
         >
           <X size={18} />
         </button>
 
         <div style={{ textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '0.5rem' }}>
-            <Wifi size={22} color="var(--accent-color)" />
-            <h3 style={{ margin: 0 }}>Join on Your Phone</h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '0.4rem' }}>
+            <Wifi size={20} color="var(--brand-light)" />
+            <h3 style={{ margin: 0, fontSize: '1.15rem' }}>Connect from Mobile</h3>
           </div>
-          <p className="subtitle" style={{ margin: 0, fontSize: '0.85rem' }}>
-            Scan with your phone's camera to open the app on your device.
+          <p className="subtitle" style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            Scan with your phone camera to open Fluxcast on your mobile device.
           </p>
         </div>
 
-        {/* HTTPS warning */}
-        <div
-          style={{
-            background: 'rgba(251, 191, 36, 0.08)',
-            border: '1px solid rgba(251, 191, 36, 0.2)',
-            borderRadius: '10px',
-            padding: '10px 14px',
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '8px',
-            fontSize: '0.8rem',
-            color: 'var(--warning-color)',
-            width: '100%',
-          }}
-        >
-          <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
-          <span>
-            First time? Your browser will warn about an "unsafe" certificate.
-            Tap <strong>Advanced → Proceed</strong> — this is safe on your local network.
-          </span>
-        </div>
+        {/* HTTPS warning — only shown if running over HTTPS */}
+        {isHttps && (
+          <div
+            style={{
+              background: 'var(--warning-tint)',
+              border: '1px solid rgba(245, 158, 11, 0.3)',
+              borderRadius: 'var(--radius-md)',
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '8px',
+              fontSize: '0.78rem',
+              color: 'var(--warning)',
+              width: '100%',
+            }}
+          >
+            <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
+            <span>
+              First time? Your browser will show a self-signed certificate notice.
+              Tap <strong>Advanced → Proceed</strong> to connect over LAN.
+            </span>
+          </div>
+        )}
 
         {error ? (
           <p style={{ color: 'var(--danger-color)', textAlign: 'center', fontSize: '0.9rem' }}>{error}</p>
         ) : networkInfo ? (
           <>
-            {networkInfo.ips.length > 1 && (
+            {Array.isArray(networkInfo.ips) && networkInfo.ips.length > 1 && (
               <div style={{ width: '100%' }}>
                 <label className="label" style={{ marginBottom: '6px', display: 'block' }}>
                   Select Network Interface
@@ -140,9 +213,42 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                minWidth: '232px',
+                minHeight: '232px',
               }}
             >
-              <QRCode value={appUrl} size={200} />
+              {QRCodeComponent ? (
+                <QRCodeErrorBoundary
+                  fallback={
+                    <div
+                      style={{
+                        width: '200px',
+                        height: '200px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: '12px',
+                        textAlign: 'center',
+                        color: '#334155',
+                        gap: '8px',
+                      }}
+                    >
+                      <Wifi size={24} color="#0284c7" />
+                      <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Mobile URL Ready</span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        Scan preview unavailable. Copy link below to open on mobile.
+                      </span>
+                    </div>
+                  }
+                >
+                  <QRCodeComponent value={appUrl} size={200} />
+                </QRCodeErrorBoundary>
+              ) : (
+                <div style={{ width: 200, height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#334155' }}>
+                  Loading QR Code…
+                </div>
+              )}
             </div>
 
             {/* URL + Copy */}
@@ -153,8 +259,15 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
                 className="text-input"
                 value={appUrl}
                 style={{ flex: 1, fontSize: '0.85rem', cursor: 'text' }}
+                onClick={(e) => (e.target as HTMLInputElement).select()}
               />
-              <button className="btn btn-primary" onClick={handleCopy} style={{ padding: '0 14px' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleCopy}
+                style={{ padding: '0 14px' }}
+                title="Copy link to clipboard"
+              >
                 {copied ? <Check size={16} /> : <Copy size={16} />}
               </button>
             </div>

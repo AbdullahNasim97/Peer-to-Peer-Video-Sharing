@@ -31,7 +31,7 @@ export function getLocalNetworkIp() {
  */
 export function logAvailableAddresses(port, protocol = 'https') {
   const interfaces = os.networkInterfaces();
-  console.log('\n🚀 Bridgelet Signaling Server started!');
+  console.log('\n🚀 Fluxcast Signaling Server started!');
   console.log(`Protocol: ${protocol.toUpperCase()}`);
   console.log(`Port: ${port}`);
   console.log('\nAvailable on:');

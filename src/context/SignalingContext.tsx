@@ -53,17 +53,25 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [serverIP, setServerIP] = useState<string | null>(null);
   const [lobbyChatMessages, setLobbyChatMessages] = useState<ChatMessage[]>([]);
-  const [userName, setUserName] = useState('Anonymous');
+  const [userName, setUserName] = useState(() => {
+    return localStorage.getItem('fluxcast_username') || localStorage.getItem('bridgelet_username') || 'Anonymous';
+  });
+  const userNameRef = useRef(userName);
+  useEffect(() => {
+    userNameRef.current = userName;
+  }, [userName]);
   
   const socketRef = useRef<Socket | null>(null);
   const fingerprintRef = useRef<string>('');
 
   useEffect(() => {
     // Persistent identification
-    let fp = localStorage.getItem('bridgelet_fp');
+    let fp = localStorage.getItem('fluxcast_fp') || localStorage.getItem('bridgelet_fp');
     if (!fp) {
       fp = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-      localStorage.setItem('bridgelet_fp', fp);
+      localStorage.setItem('fluxcast_fp', fp);
+    } else {
+      localStorage.setItem('fluxcast_fp', fp);
     }
     fingerprintRef.current = fp;
 
@@ -74,31 +82,37 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
     socketRef.current = socket;
 
-    socket.on('connect', () => {
+    const handleConnect = () => {
       setIsConnected(true);
-      // Immediately set name on connect/reconnect
-      if (userName && userName !== 'Anonymous') {
-        socket.emit('set-name', { name: userName, fingerprint: fingerprintRef.current });
-      }
-    });
-    socket.on('disconnect', () => setIsConnected(false));
-    socket.on('server-info', ({ hostIP }) => setServerIP(hostIP));
-    
-    const onLobbyState = (state: LobbyState) => setLobbyState(state);
-    const onLobbyChatHistory = (history: ChatMessage[]) => {
-      setLobbyChatMessages(history.map(msg => ({ ...msg, isSelf: msg.fromId === socket.id })));
-    };
-    const onLobbyChatMessage = (data: ChatMessage) => {
-      setLobbyChatMessages(prev => [...prev, { ...data, isSelf: data.fromId === socket.id }]);
+      const currentName = userNameRef.current || 'Anonymous';
+      socket.emit('set-name', { name: currentName, fingerprint: fingerprintRef.current });
     };
 
+    const handleDisconnect = () => setIsConnected(false);
+    const handleServerInfo = ({ hostIP }: { hostIP: string }) => setServerIP(hostIP);
+    const onLobbyState = (state: LobbyState) => setLobbyState(state);
+    const onLobbyChatHistory = (history: ChatMessage[]) => {
+      setLobbyChatMessages(history.slice(-200).map(msg => ({ ...msg, isSelf: msg.fromId === socket.id })));
+    };
+    const onLobbyChatMessage = (data: ChatMessage) => {
+      setLobbyChatMessages(prev => [...prev.slice(-199), { ...data, isSelf: data.fromId === socket.id }]);
+    };
+    const onInvite = (invite: Invitation) => setInvitation(invite);
+
+    socket.on('connect', handleConnect);
+    socket.on('disconnect', handleDisconnect);
+    socket.on('server-info', handleServerInfo);
     socket.on('lobby-state', onLobbyState);
-    socket.on('invite-received', (invite) => setInvitation(invite));
+    socket.on('invite-received', onInvite);
     socket.on('lobby-chat-history', onLobbyChatHistory);
     socket.on('lobby-chat-message', onLobbyChatMessage);
 
     return () => {
+      socket.off('connect', handleConnect);
+      socket.off('disconnect', handleDisconnect);
+      socket.off('server-info', handleServerInfo);
       socket.off('lobby-state', onLobbyState);
+      socket.off('invite-received', onInvite);
       socket.off('lobby-chat-history', onLobbyChatHistory);
       socket.off('lobby-chat-message', onLobbyChatMessage);
       socket.disconnect();
@@ -114,6 +128,7 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const setName = useCallback((name: string) => {
     setUserName(name);
+    localStorage.setItem('fluxcast_username', name);
     socketRef.current?.emit('set-name', { name, fingerprint: fingerprintRef.current });
   }, []);
 

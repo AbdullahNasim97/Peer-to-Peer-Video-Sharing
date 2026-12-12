@@ -6,9 +6,20 @@ interface LobbyDrawerProps {
   onClose: () => void;
   messages: any[];
   onSend: (text: string) => void;
+  title?: string;
+  senderName?: string;
+  allowLinks?: boolean;
 }
 
-export function LobbyDrawer({ isOpen, onClose, messages, onSend }: LobbyDrawerProps) {
+export function LobbyDrawer({
+  isOpen,
+  onClose,
+  messages,
+  onSend,
+  title = 'Universal Network Chat',
+  senderName = 'Lobby',
+  allowLinks = true,
+}: LobbyDrawerProps) {
   return (
     <>
       {/* Backdrop */}
@@ -20,12 +31,14 @@ export function LobbyDrawer({ isOpen, onClose, messages, onSend }: LobbyDrawerPr
       {/* Side Drawer */}
       <div className={`side-drawer ${isOpen ? 'open' : ''}`}>
         <div className="drawer-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <MessageSquare size={20} className="text-gradient" />
-            <h3 style={{ margin: 0, fontSize: '1.2rem' }}>Universal Chat</h3>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <MessageSquare size={18} color="var(--brand-light)" />
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              {title}
+            </h3>
           </div>
           <button className="btn btn-icon" onClick={onClose}>
-            <X size={20} />
+            <X size={16} />
           </button>
         </div>
         
@@ -33,8 +46,8 @@ export function LobbyDrawer({ isOpen, onClose, messages, onSend }: LobbyDrawerPr
           <ChatPanel 
             messages={messages}
             onSend={onSend}
-            senderName="Lobby"
-            allowLinks={true}
+            senderName={senderName}
+            allowLinks={allowLinks}
           />
         </div>
       </div>

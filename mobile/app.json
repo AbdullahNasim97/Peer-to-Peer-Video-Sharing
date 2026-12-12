@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "Fluxcast",
+    "slug": "fluxcast",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090a0f"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.fluxcast.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Fluxcast requires camera access to scan QR codes and stream video.",
+        "NSMicrophoneUsageDescription": "Fluxcast requires microphone access for real-time low-latency voice collaboration."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#090a0f"
+      },
+      "package": "com.fluxcast.mobile",
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE"
+      ]
+    },
+    "plugins": [
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Fluxcast requires camera access to scan QR codes and stream video.",
+          "microphonePermission": "Fluxcast requires microphone access for real-time low-latency voice collaboration."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Fluxcast to access your camera to scan QR codes."
+        }
+      ]
+    ]
+  }
+}

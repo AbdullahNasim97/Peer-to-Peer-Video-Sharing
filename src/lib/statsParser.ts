@@ -60,9 +60,12 @@ export function parseStats(
       const prev = prevRef.current[peerId];
       if (prev) {
         const dt = (entry.timestamp - prev.timestamp) / 1000;
-        const bytesSent = entry.bytesSent ?? 0;
-        const prevBytesSent = prev.bytesSent ?? 0;
-        result.bitrate = Math.round(((bytesSent - prevBytesSent) * 8) / dt);
+        if (dt > 0) {
+          const bytesSent = entry.bytesSent ?? 0;
+          const prevBytesSent = prev.bytesSent ?? 0;
+          const deltaBytes = Math.max(0, bytesSent - prevBytesSent);
+          result.bitrate = Math.round((deltaBytes * 8) / dt);
+        }
       }
       result.fps = Math.round(entry.framesPerSecond ?? 0);
       result.res = `${entry.frameWidth ?? 0}x${entry.frameHeight ?? 0}`;
@@ -76,9 +79,12 @@ export function parseStats(
       const prev = prevRef.current[peerId];
       if (prev) {
         const dt = (entry.timestamp - prev.timestamp) / 1000;
-        const bytesReceived = entry.bytesReceived ?? 0;
-        const prevBytesReceived = prev.bytesReceived ?? 0;
-        result.bitrate = Math.round(((bytesReceived - prevBytesReceived) * 8) / dt);
+        if (dt > 0) {
+          const bytesReceived = entry.bytesReceived ?? 0;
+          const prevBytesReceived = prev.bytesReceived ?? 0;
+          const deltaBytes = Math.max(0, bytesReceived - prevBytesReceived);
+          result.bitrate = Math.round((deltaBytes * 8) / dt);
+        }
       }
       result.fps = Math.round(entry.framesPerSecond ?? 0);
       result.res = `${entry.frameWidth ?? 0}x${entry.frameHeight ?? 0}`;

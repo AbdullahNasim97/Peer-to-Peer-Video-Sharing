@@ -16,13 +16,13 @@ export function RoomSettingsModal({ isOpen, onClose, settings, onUpdate }: RoomS
 
   return (
     <div className="modal-overlay" style={{ zIndex: 10000 }}>
-      <div className="glass-panel modal-content" style={{ maxWidth: '400px', width: '90%' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '1.4rem' }}>
-            <Settings size={24} className="text-gradient" /> Host Controls
+      <div className="modal-content" style={{ maxWidth: '400px', width: '90%' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.15rem' }}>
+            <Settings size={18} color="var(--brand-light)" /> Host Controls
           </h2>
           <button className="btn btn-icon" onClick={onClose}>
-            <X size={20} />
+            <X size={16} />
           </button>
         </div>
 

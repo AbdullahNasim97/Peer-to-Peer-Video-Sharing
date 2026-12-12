@@ -30,6 +30,7 @@ export function LiveGraph({
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
     canvas.width = rect.width * dpr;
     canvas.height = rect.height * dpr;
     ctx.scale(dpr, dpr);
@@ -51,8 +52,8 @@ export function LiveGraph({
     const latestVal = visibleData[visibleData.length - 1];
 
     // Draw label + value
-    ctx.font = '600 10px Outfit, sans-serif';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+    ctx.font = '600 10px Inter, -apple-system, sans-serif';
+    ctx.fillStyle = 'rgba(156, 163, 175, 0.9)';
     ctx.textBaseline = 'top';
     ctx.fillText(label, padding.left, 2);
 
@@ -63,8 +64,9 @@ export function LiveGraph({
     ctx.textAlign = 'left';
 
     // Build path
-    const stepX = graphW / (maxPoints - 1);
-    const offsetStart = (maxPoints - visibleData.length) * stepX;
+    const effectiveMaxPoints = Math.max(2, maxPoints);
+    const stepX = graphW / (effectiveMaxPoints - 1);
+    const offsetStart = (effectiveMaxPoints - visibleData.length) * stepX;
 
     ctx.beginPath();
     visibleData.forEach((val, i) => {

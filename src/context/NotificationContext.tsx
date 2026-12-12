@@ -17,8 +17,19 @@ const NotificationContext = createContext<NotificationContextType | undefined>(u
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const recentNotificationsRef = React.useRef<Map<string, number>>(new Map());
 
   const notify = useCallback((message: string, type: NotificationType = 'info') => {
+    const key = `${type}:${message}`;
+    const now = Date.now();
+    const lastTime = recentNotificationsRef.current.get(key) || 0;
+
+    // Debounce duplicate toast messages within 1200ms
+    if (now - lastTime < 1200) {
+      return;
+    }
+    recentNotificationsRef.current.set(key, now);
+
     const id = Math.random().toString(36).substring(2, 9);
     setNotifications((prev) => [...prev, { id, type, message }]);
     

@@ -1,21 +1,27 @@
 import { formatBitrate } from '../utils/format';
 import type { StreamStats } from '../types';
+import { useStreamStats } from '../lib/statsStore';
 
 interface StatsOverlayProps {
-  stats: StreamStats;
+  stats?: StreamStats | null;
   isHost: boolean;
 }
 
 /**
  * HUD overlay showing real-time stream metrics and hardware acceleration status.
- * Designed to sit absolutely positioned inside the video container.
+ * Consumes telemetry directly from statsStore to isolate re-renders from the parent video player.
  */
-export function StatsOverlay({ stats, isHost }: StatsOverlayProps) {
+export function StatsOverlay({ stats: propStats, isHost }: StatsOverlayProps) {
+  const { stats: storeStats } = useStreamStats();
+  const stats = propStats !== undefined ? propStats : storeStats;
+
+  if (!stats) return null;
+
   const hwClass = stats.hwTag === 'NVENC' ? 'nvenc' : stats.hwTag === 'SW' ? 'sw' : 'hw';
 
   return (
     <div className="stats-overlay">
-      <h4>⚡ Stats for Nerds</h4>
+      <h4>Telemetry HUD</h4>
       <div className="stats-row"><span>Res:</span>     <span>{stats.res}</span></div>
       <div className="stats-row"><span>FPS:</span>     <span>{stats.fps}</span></div>
       <div className="stats-row"><span>Bitrate:</span> <span>{formatBitrate(stats.bitrate)}</span></div>

@@ -10,6 +10,7 @@
  * before using the app.
  */
 import https from 'https';
+import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -39,7 +40,7 @@ async function getCertificate() {
 
   console.log('[SSL] Generating self-signed certificate...');
   const ips = getAllLocalNetworkIps();
-  const attrs = [{ name: 'commonName', value: 'bridgelet.local' }];
+  const attrs = [{ name: 'commonName', value: 'fluxcast.local' }];
   const opts = {
     days: 365,
     extensions: [
@@ -47,7 +48,7 @@ async function getCertificate() {
         name: 'subjectAltName',
         altNames: [
           { type: 2, value: 'localhost' }, // DNS
-          { type: 2, value: 'bridgelet.local' }, // DNS
+          { type: 2, value: 'fluxcast.local' }, // DNS
           ...ips.map((ip) => ({ type: 7, ip })), // IP SANs for all LAN IPs
         ],
       },
@@ -93,4 +94,14 @@ server.listen(PORT, '0.0.0.0', () => {
   logAvailableAddresses(PORT, 'https');
   console.log('\n📱 On your phone/tablet, first visit: https://<IP>:' + PORT);
   console.log('   Accept the cert warning once, then open the app.\n');
+});
+
+// ── HTTP server (Zero-SSL for mobile app & local network) ────────────────────
+const HTTP_PORT = 3002;
+const httpServer = http.createServer(app);
+io.attach(httpServer);
+
+httpServer.listen(HTTP_PORT, '0.0.0.0', () => {
+  logAvailableAddresses(HTTP_PORT, 'http');
+  console.log(`📡 Mobile HTTP Signaling: http://192.168.100.102:${HTTP_PORT}\n`);
 });

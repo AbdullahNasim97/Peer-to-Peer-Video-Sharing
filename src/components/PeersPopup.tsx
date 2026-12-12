@@ -12,47 +12,48 @@ export function PeersPopup({ isOpen, onClose, peers, selfId }: PeersPopupProps) 
 
   return (
     <div className="modal-overlay" style={{ zIndex: 10000 }} onClick={onClose}>
-      <div className="glass-panel modal-content" style={{ maxWidth: '400px', width: '90%' }} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '1.4rem' }}>
-            <Users size={24} className="text-gradient" /> Peers Online
+      <div className="modal-content" style={{ maxWidth: '400px', width: '90%' }} onClick={e => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.15rem' }}>
+            <Users size={18} color="var(--brand-light)" /> Connected Peers
           </h2>
           <button className="btn btn-icon" onClick={onClose}>
-            <X size={20} />
+            <X size={16} />
           </button>
         </div>
 
-        <div className="peer-list-container" style={{ maxHeight: '400px', overflowY: 'auto', paddingRight: '5px' }}>
+        <div className="peer-list-container" style={{ maxHeight: '380px', overflowY: 'auto' }}>
           {peers.length === 0 ? (
-            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0' }}>No other peers in the lobby.</p>
+            <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem 0', fontSize: '0.85rem' }}>No other peers in the lobby.</p>
           ) : (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {peers.map(peer => (
                 <li key={peer.id} style={{ 
                   display: 'flex', 
                   justifyContent: 'space-between', 
                   alignItems: 'center', 
-                  padding: '12px 16px', 
-                  background: 'rgba(255,255,255,0.03)', 
-                  borderRadius: '12px',
-                  marginBottom: '8px',
-                  border: '1px solid var(--glass-border)'
+                  padding: '9px 12px', 
+                  background: 'var(--bg-elevated)', 
+                  borderRadius: 'var(--radius-md)', 
+                  border: '1px solid var(--border-subtle)'
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div style={{ position: 'relative' }}>
-                      <div style={{ width: '40px', height: '40px', background: 'rgba(129, 140, 248, 0.1)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                         <Users size={18} color="var(--accent-color)" />
+                      <div style={{ width: '32px', height: '32px', background: 'var(--brand-tint)', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                         <Users size={15} color="var(--brand-light)" />
                       </div>
-                      <Circle size={10} fill="var(--success-color)" color="var(--success-color)" style={{ position: 'absolute', bottom: 0, right: 0, border: '2px solid var(--bg-secondary)', borderRadius: '50%' }} />
+                      <Circle size={8} fill="var(--live)" color="var(--live)" style={{ position: 'absolute', bottom: -2, right: -2 }} />
                     </div>
                     <div>
-                      <p style={{ margin: 0, fontWeight: 600, fontSize: '0.95rem' }}>
+                      <p style={{ margin: 0, fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
                         {peer.name}{peer.id === selfId ? ' (You)' : ''}
                       </p>
-                      <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>#{peer.id.slice(0, 6)}</p>
+                      <p style={{ margin: 0, fontSize: '0.7rem', color: 'var(--text-muted)' }}>#{peer.id.slice(0, 6)}</p>
                     </div>
                   </div>
-                  <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.1)', color: 'var(--success-color)', fontSize: '0.7rem' }}>LOBBY</span>
+                  <span className={peer.roomId ? 'badge badge-live' : 'badge'}>
+                    {peer.roomId ? 'IN ROOM' : 'LOBBY'}
+                  </span>
                 </li>
               ))}
             </ul>

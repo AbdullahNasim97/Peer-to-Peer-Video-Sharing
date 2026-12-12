@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { User, Volume2, VolumeX, UserX, Ban, UserPlus, Shield } from 'lucide-react';
 import type { RoomParticipant } from '../types';
+import { InputDialogModal } from './InputDialogModal';
 
 interface ViewerListProps {
   participants: RoomParticipant[];
@@ -21,55 +23,62 @@ export function ViewerList({
   isHost, 
   onKick, 
   onBan, 
-  onMute, 
+  onMute,
   onInviteUser, 
   onlineLobbyUsers = [],
   selfId
 }: ViewerListProps) {
+  const [banModal, setBanModal] = useState<{ isOpen: boolean; targetId: string; name: string } | null>(null);
   return (
-    <div className="glass-panel dashboard-card active-viewers" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', minHeight: '300px' }}>
+    <div className="dashboard-card active-viewers">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Room Participants</h3>
-        <span className="badge" style={{ background: 'rgba(255,255,255,0.1)' }}>{participants.length}</span>
+        <h3 style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)' }}>
+          Participants
+        </h3>
+        <span className="badge">{participants.length}</span>
       </div>
 
-      <ul className="viewer-list" style={{ flex: 1, overflowY: 'auto', listStyle: 'none', padding: 0, margin: 0 }}>
+      <ul className="viewer-list" style={{ flex: 1, overflowY: 'auto' }}>
         {participants.map(p => {
           const isSelf = p.id === selfId;
-          const statusTags = [];
-          if (p.isHost) {
-            statusTags.push('Host');
-          } else if (isSelf) {
-            statusTags.push('You');
-          }
-          
-          const label = statusTags.length > 0 ? ` (${statusTags.join(', ')})` : '';
+          const isTransmitting = p.micEnabled && !p.isMutedByHost;
 
           return (
             <li
               key={p.id}
               className="participant-item"
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '12px 0',
-                borderBottom: '1px solid var(--glass-border)',
-              }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', opacity: p.status === 'offline' ? 0.5 : 1 }}>
-                <div style={{ position: 'relative', padding: '8px', background: 'rgba(255,255,255,0.05)', borderRadius: '10px' }}>
-                  <User size={18} color={p.isHost ? 'var(--accent-color)' : 'var(--text-muted)'} />
-                  {p.isHost && <Shield size={10} style={{ position: 'absolute', bottom: 0, right: 0 }} color="var(--accent-color)" />}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', opacity: p.status === 'offline' ? 0.45 : 1 }}>
+                <div style={{ 
+                  position: 'relative', 
+                  width: '32px', 
+                  height: '32px', 
+                  background: 'var(--bg-elevated)', 
+                  borderRadius: 'var(--radius-md)', 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'center',
+                  border: isTransmitting ? '2px solid var(--live)' : '1px solid var(--border-subtle)',
+                  boxShadow: isTransmitting ? '0 0 8px rgba(16, 185, 129, 0.3)' : 'none',
+                  transition: 'all 0.2s ease'
+                }}>
+                  <User size={15} color={p.isHost ? 'var(--brand-light)' : 'var(--text-secondary)'} />
+                  {p.isHost && (
+                    <Shield size={9} style={{ position: 'absolute', bottom: -2, right: -2 }} color="var(--brand-light)" />
+                  )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-                    {p.name}{label}
-                  </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>#{p.id.slice(0, 4)}</span>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                      {p.name}
+                    </span>
+                    {p.isHost && <span className="badge" style={{ fontSize: '0.6rem', padding: '0 4px', color: 'var(--brand-light)' }}>HOST</span>}
+                    {isSelf && <span className="badge" style={{ fontSize: '0.6rem', padding: '0 4px' }}>YOU</span>}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>#{p.id.slice(0, 4)}</span>
                     {p.status === 'offline' && (
-                      <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.1)', color: 'var(--danger-color)', fontSize: '0.6rem', padding: '1px 4px' }}>OFFLINE</span>
+                      <span className="badge" style={{ background: 'var(--danger-tint)', color: 'var(--danger)', fontSize: '0.6rem', padding: '0 4px' }}>OFFLINE</span>
                     )}
                   </div>
                 </div>
@@ -77,45 +86,42 @@ export function ViewerList({
 
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                {/* Status Icons */}
-               <div style={{ display: 'flex', gap: '8px', marginRight: '8px' }}>
+               <div style={{ display: 'flex', gap: '6px', marginRight: '4px' }}>
                  {p.isMutedByHost ? (
-                   <span title="Muted by host"><VolumeX size={14} color="var(--danger-color)" /></span>
+                   <span title="Muted by host"><VolumeX size={14} color="var(--danger)" /></span>
                  ) : !p.micEnabled ? (
-                   <span title="Mic disabled"><VolumeX size={14} color="var(--text-muted)" /></span>
+                   <span title="Mic muted"><VolumeX size={14} color="var(--text-muted)" /></span>
                  ) : (
-                   <Volume2 size={14} color="var(--success-color)" />
+                   <Volume2 size={14} color="var(--live)" />
                  )}
                </div>
 
                {/* Admin Controls */}
                {isHost && !p.isHost && (
-                 <div className="admin-actions" style={{ display: 'flex', gap: '4px' }}>
+                 <div className="admin-actions">
                     <button 
-                      className="btn btn-icon" 
-                      style={{ width: '32px', height: '32px', background: p.isMutedByHost ? 'rgba(239, 68, 68, 0.1)' : 'transparent' }}
+                      className={`btn btn-icon ${p.isMutedByHost ? 'btn-danger' : ''}`} 
+                      style={{ width: '28px', height: '28px' }}
                       onClick={() => onMute?.(p.id, !p.isMutedByHost)}
-                      title={p.isMutedByHost ? "Unmute" : "Mute"}
+                      title={p.isMutedByHost ? "Unmute participant" : "Mute participant"}
                     >
-                      {p.isMutedByHost ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                      {p.isMutedByHost ? <VolumeX size={13} /> : <Volume2 size={13} />}
                     </button>
                     <button 
                       className="btn btn-icon" 
-                      style={{ width: '32px', height: '32px', color: 'var(--warning-color)' }}
+                      style={{ width: '28px', height: '28px', color: 'var(--warning)' }}
                       onClick={() => onKick?.(p.id)}
-                      title="Kick"
+                      title="Kick from room"
                     >
-                      <UserX size={14} />
+                      <UserX size={13} />
                     </button>
                     <button 
                       className="btn btn-icon" 
-                      style={{ width: '32px', height: '32px', color: 'var(--danger-color)' }}
-                      onClick={() => {
-                        const mins = prompt('Ban duration in minutes (max 60):', '5');
-                        if (mins) onBan?.(p.id, Math.min(60, parseInt(mins)));
-                      }}
-                      title="Ban"
+                      style={{ width: '28px', height: '28px', color: 'var(--danger)' }}
+                      onClick={() => setBanModal({ isOpen: true, targetId: p.id, name: p.name })}
+                      title="Ban participant"
                     >
-                      <Ban size={14} />
+                      <Ban size={13} />
                     </button>
                  </div>
                )}
@@ -149,6 +155,24 @@ export function ViewerList({
               ))}
           </ul>
         </div>
+      )}
+
+      {banModal && (
+        <InputDialogModal
+          isOpen={banModal.isOpen}
+          title={`Ban ${banModal.name}`}
+          description="Enter ban duration in minutes (max 60 minutes)."
+          defaultValue="5"
+          placeholder="Duration in minutes..."
+          inputType="number"
+          confirmLabel="Apply Ban"
+          onConfirm={(mins) => {
+            const num = Math.min(60, Math.max(1, parseInt(mins) || 5));
+            onBan?.(banModal.targetId, num);
+            setBanModal(null);
+          }}
+          onClose={() => setBanModal(null)}
+        />
       )}
     </div>
   );
