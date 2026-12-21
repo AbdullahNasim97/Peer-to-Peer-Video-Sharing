@@ -14,7 +14,6 @@ Complete technical and architectural documentation is maintained in the [`docume
 
 - **[System Architecture](./documentation/system_architecture.md)**: Signaling server, WebRTC mesh lifecycle, ICE negotiation, and Electron bridge.
 - **[Product Requirements & Status](./documentation/requirements.md)**: Functional and non-functional requirements compliance matrix.
-- **[UI/UX Redesign Blueprint](./documentation/ui_redesign_plan.md)**: Plan for eliminating AI-slop aesthetics and moving to a clean, professional tool.
 - **[Naming & Branding Proposal](./documentation/project_naming.md)**: Brand strategy and identity candidates.
 
 ---
