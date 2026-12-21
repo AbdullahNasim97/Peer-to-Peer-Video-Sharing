@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Fluxcast",
-    "slug": "fluxcast",
+    "name": "Nearcast",
+    "slug": "nearcast",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -9,22 +9,22 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#090a0f"
+      "backgroundColor": "#0b0d11"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.fluxcast.mobile",
+      "bundleIdentifier": "com.nearcast.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Fluxcast requires camera access to scan QR codes and stream video.",
-        "NSMicrophoneUsageDescription": "Fluxcast requires microphone access for real-time low-latency voice collaboration."
+        "NSCameraUsageDescription": "Nearcast requires camera access to scan QR codes and stream video.",
+        "NSMicrophoneUsageDescription": "Nearcast requires microphone access for real-time low-latency voice collaboration."
       }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#090a0f"
+        "backgroundColor": "#0b0d11"
       },
-      "package": "com.fluxcast.mobile",
+      "package": "com.nearcast.mobile",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
@@ -38,14 +38,14 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "Fluxcast requires camera access to scan QR codes and stream video.",
-          "microphonePermission": "Fluxcast requires microphone access for real-time low-latency voice collaboration."
+          "cameraPermission": "Nearcast requires camera access to scan QR codes and stream video.",
+          "microphonePermission": "Nearcast requires microphone access for real-time low-latency voice collaboration."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Fluxcast to access your camera to scan QR codes."
+          "cameraPermission": "Allow Nearcast to access your camera to scan QR codes."
         }
       ]
     ]

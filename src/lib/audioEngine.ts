@@ -80,10 +80,10 @@ export class AudioEngine {
       audio.style.display = 'none';
 
       // iOS WebKit strictly requires media elements playing WebRTC to be attached to the DOM
-      let container = document.getElementById('fluxcast-audio-sinks');
+      let container = document.getElementById('nearcast-audio-sinks');
       if (!container && typeof document !== 'undefined') {
         container = document.createElement('div');
-        container.id = 'fluxcast-audio-sinks';
+        container.id = 'nearcast-audio-sinks';
         container.style.display = 'none';
         document.body.appendChild(container);
       }

@@ -1,6 +1,6 @@
 {
-  "name": "Fluxcast — LAN Screen & Audio Mesh",
-  "short_name": "Fluxcast",
+  "name": "Nearcast — LAN Screen & Audio Mesh",
+  "short_name": "Nearcast",
   "description": "High-Performance Peer-to-Peer LAN Screen & Audio Sharing",
   "start_url": "./",
   "display": "standalone",

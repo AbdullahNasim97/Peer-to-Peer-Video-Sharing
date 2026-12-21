@@ -25,7 +25,7 @@ import {
   Settings,
   Radio,
 } from 'lucide-react-native';
-import { useFluxcast } from '../context/FluxcastContext';
+import { useNearcast } from '../context/NearcastContext';
 import { VideoRenderer } from '../components/VideoRenderer';
 import { ChatModal } from '../components/ChatModal';
 import { PeersModal } from '../components/PeersModal';
@@ -54,7 +54,7 @@ export const ViewerScreen: React.FC = () => {
     setServerUrl,
     connectToServer,
     status,
-  } = useFluxcast();
+  } = useNearcast();
 
   const [scaleMode, setScaleMode] = useState<ScaleMode>('fit');
   const [showStats, setShowStats] = useState(false);

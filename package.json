@@ -1,5 +1,5 @@
 {
-  "name": "fluxcast",
+  "name": "nearcast",
   "private": true,
   "version": "0.1.2",
   "type": "module",
@@ -51,8 +51,8 @@
     "wait-on": "^9.0.5"
   },
   "build": {
-    "appId": "com.fluxcast.desktop",
-    "productName": "Fluxcast",
+    "appId": "com.nearcast.desktop",
+    "productName": "Nearcast",
     "directories": {
       "output": "dist-electron"
     },

@@ -39,9 +39,9 @@ export function HelpModal({ onClose }: HelpModalProps) {
           <Section icon={<Wifi size={16} />} title="Getting connected">
             <p>All devices must be on the <strong>same Wi-Fi network</strong>, or connected to the same <strong>mobile hotspot</strong>.</p>
             <ol className="help-list">
-              <li>Open Fluxcast on the computer that will share its screen.</li>
+              <li>Open Nearcast on the computer that will share its screen.</li>
               <li>In the lobby, press <strong>Show QR</strong>.</li>
-              <li>Scan the code with the other device's camera to open Fluxcast there.</li>
+              <li>Scan the code with the other device's camera to open Nearcast there.</li>
             </ol>
           </Section>
 
@@ -65,7 +65,7 @@ export function HelpModal({ onClose }: HelpModalProps) {
             </ol>
             <div className="warning-card help-callout">
               <TriangleAlert size={15} className="help-callout-icon" />
-              <span>Hotspots are turned on in your device's settings. Fluxcast cannot switch them on for you.</span>
+              <span>Hotspots are turned on in your device's settings. Nearcast cannot switch them on for you.</span>
             </div>
           </Section>
 
@@ -73,7 +73,7 @@ export function HelpModal({ onClose }: HelpModalProps) {
             <ul className="help-list">
               <li><strong>Resolution</strong>: 720p suits most networks; use 1080p on a fast, nearby connection.</li>
               <li><strong>Frame rate</strong>: 30 FPS for documents and slides, 60 FPS for video and games.</li>
-              <li>Fluxcast picks the best video codec your devices both support, and uses hardware encoding (such as NVIDIA NVENC) when available.</li>
+              <li>Nearcast picks the best video codec your devices both support, and uses hardware encoding (such as NVIDIA NVENC) when available.</li>
             </ul>
             <div className="tip-card help-callout">
               <Lightbulb size={15} className="help-callout-icon" />

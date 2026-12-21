@@ -165,7 +165,7 @@ export default function App() {
                   <span className="welcome-ring delay" />
                   <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="welcome-logo" />
                 </div>
-                <h2 className="welcome-title">Welcome to Fluxcast</h2>
+                <h2 className="welcome-title">Welcome to Nearcast</h2>
                 <p className="welcome-sub">Choose the name other devices on your network will see.</p>
               </div>
 

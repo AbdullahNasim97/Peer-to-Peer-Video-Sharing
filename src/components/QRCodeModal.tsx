@@ -155,7 +155,7 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
             <h3 style={{ margin: 0, fontSize: '1.15rem' }}>Connect from Mobile</h3>
           </div>
           <p className="subtitle" style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-            Scan with your phone camera to open Fluxcast on your mobile device.
+            Scan with your phone camera to open Nearcast on your mobile device.
           </p>
         </div>
 
@@ -237,7 +237,7 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
                         gap: '8px',
                       }}
                     >
-                      <Wifi size={24} color="#0284c7" />
+                      <Wifi size={24} color="var(--brand)" />
                       <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Mobile URL Ready</span>
                       <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
                         Scan preview unavailable. Copy link below to open on mobile.

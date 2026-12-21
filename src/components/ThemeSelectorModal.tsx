@@ -66,7 +66,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
         className="glass-panel modal-content"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: '560px',
+          maxWidth: '620px',
           width: '92%',
           maxHeight: '85vh',
           display: 'flex',
@@ -117,7 +117,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
             gap: '0.85rem',
             overflowY: 'auto',
             paddingRight: '4px',

@@ -1,4 +1,4 @@
-# 📽️ Fluxcast (formerly Bridgelet)
+# 📽️ Nearcast (formerly Fluxcast, originally Bridgelet)
 
 A high-performance, ultra-low-latency screen-sharing and multi-party audio collaboration platform designed for local area networks (LAN) and air-gapped environments. Stream screens at 60 FPS, discover nearby rooms without cloud servers, and communicate over a local WebRTC audio mesh.
 

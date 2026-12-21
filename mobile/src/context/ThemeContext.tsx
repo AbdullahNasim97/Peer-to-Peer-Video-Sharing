@@ -18,15 +18,15 @@ const ThemeContext = createContext<MobileThemeContextType | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [themeId, setThemeId] = useState<MobileThemeId>(() => {
-    const saved = mobileStorage.getItem('fluxcast_theme') as MobileThemeId;
-    return saved && themePresets[saved] ? saved : 'cobalt';
+    const saved = mobileStorage.getItem('nearcast_theme') as MobileThemeId;
+    return saved && themePresets[saved] ? saved : 'nearcast';
   });
 
   const setTheme = (id: MobileThemeId) => {
     if (themePresets[id]) {
       setActiveTheme(id);
       setThemeId(id);
-      mobileStorage.setItem('fluxcast_theme', id);
+      mobileStorage.setItem('nearcast_theme', id);
     }
   };
 

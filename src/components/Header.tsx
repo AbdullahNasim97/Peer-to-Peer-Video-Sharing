@@ -47,7 +47,7 @@ export function Header({
             className="brand-logo"
           />
           <span className="brand-title" style={{ fontSize: '1rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
-            Fluxcast
+            Nearcast
           </span>
           <span className="badge" style={{ fontSize: '0.68rem', padding: '1px 6px', color: 'var(--text-secondary)', background: 'var(--bg-elevated)', border: '1px solid var(--border-default)' }}>
             LAN

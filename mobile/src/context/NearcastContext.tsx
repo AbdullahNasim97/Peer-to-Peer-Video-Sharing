@@ -1,5 +1,5 @@
 /**
- * FluxcastContext.tsx — Global State & Service Orchestrator for Fluxcast Mobile
+ * NearcastContext.tsx — Global State & Service Orchestrator for Nearcast Mobile
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
@@ -15,7 +15,7 @@ import type {
   ConnectionStatus,
 } from '../types';
 
-interface FluxcastContextType {
+interface NearcastContextType {
   serverUrl: string;
   userName: string;
   status: ConnectionStatus;
@@ -41,14 +41,14 @@ interface FluxcastContextType {
   clearError: () => void;
 }
 
-const FluxcastContext = createContext<FluxcastContextType | null>(null);
+const NearcastContext = createContext<NearcastContextType | null>(null);
 
-export function FluxcastProvider({ children }: { children: React.ReactNode }) {
+export function NearcastProvider({ children }: { children: React.ReactNode }) {
   const [serverUrl, setServerUrlState] = useState<string>(() => {
-    return mobileStorage.getItem('fluxcast_server_url') || 'http://192.168.100.102:3002';
+    return mobileStorage.getItem('nearcast_server_url') || 'http://192.168.100.102:3002';
   });
   const [userName, setUserNameState] = useState<string>(() => {
-    return mobileStorage.getItem('fluxcast_username') || ('Mobile-' + Math.floor(1000 + Math.random() * 9000));
+    return mobileStorage.getItem('nearcast_username') || ('Mobile-' + Math.floor(1000 + Math.random() * 9000));
   });
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     peerManager.init(
       (peerId, stream) => {
-        console.log(`[FluxcastContext] Received media stream from ${peerId}`);
+        console.log(`[NearcastContext] Received media stream from ${peerId}`);
         // If stream has video track, mount it as the main stream
         if (stream.getVideoTracks().length > 0) {
           setRemoteVideoStream(stream);
@@ -74,7 +74,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
         }
       },
       (peerId, peerState) => {
-        console.log(`[FluxcastContext] Peer state for ${peerId}: ${peerState}`);
+        console.log(`[NearcastContext] Peer state for ${peerId}: ${peerState}`);
       },
       (stats) => {
         setStreamStats(stats);
@@ -88,9 +88,9 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
       onConnect: () => {
         setStatus('connected');
         setErrorMessage(null);
-        const savedRoom = mobileStorage.getItem('fluxcast_active_room');
+        const savedRoom = mobileStorage.getItem('nearcast_active_room');
         if (savedRoom) {
-          console.log(`[FluxcastContext] Rejoining active room from storage: ${savedRoom}`);
+          console.log(`[NearcastContext] Rejoining active room from storage: ${savedRoom}`);
           setTimeout(() => {
             signalingService.joinRoom(savedRoom);
           }, 300);
@@ -114,7 +114,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
         setRoomState(data.roomState);
         setStatus('in-room');
         setErrorMessage(null);
-        mobileStorage.setItem('fluxcast_active_room', data.roomId);
+        mobileStorage.setItem('nearcast_active_room', data.roomId);
         
         // Acquire local mic for audio mesh
         await peerManager.setupLocalAudio();
@@ -139,7 +139,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
         }
       },
       onRoomClosed: () => {
-        mobileStorage.removeItem('fluxcast_active_room');
+        mobileStorage.removeItem('nearcast_active_room');
         setRoomState(null);
         setRemoteVideoStream(null);
         setIsSharingScreen(false);
@@ -161,7 +161,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
         }
       },
       onKicked: () => {
-        mobileStorage.removeItem('fluxcast_active_room');
+        mobileStorage.removeItem('nearcast_active_room');
         setRoomState(null);
         setRemoteVideoStream(null);
         setIsSharingScreen(false);
@@ -170,7 +170,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
         setErrorMessage('You have been kicked from the room by the host.');
       },
       onBanned: () => {
-        mobileStorage.removeItem('fluxcast_active_room');
+        mobileStorage.removeItem('nearcast_active_room');
         setRoomState(null);
         setRemoteVideoStream(null);
         setIsSharingScreen(false);
@@ -192,12 +192,12 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
 
   const setUserName = useCallback((name: string) => {
     setUserNameState(name);
-    mobileStorage.setItem('fluxcast_username', name);
+    mobileStorage.setItem('nearcast_username', name);
   }, []);
 
   const setServerUrl = useCallback((url: string) => {
     setServerUrlState(url);
-    mobileStorage.setItem('fluxcast_server_url', url);
+    mobileStorage.setItem('nearcast_server_url', url);
   }, []);
 
   const connectToServer = useCallback((url: string, name?: string) => {
@@ -220,7 +220,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const leaveRoom = useCallback(() => {
-    mobileStorage.removeItem('fluxcast_active_room');
+    mobileStorage.removeItem('nearcast_active_room');
     signalingService.leaveRoom();
     peerManager.stopScreenCapture();
     setIsSharingScreen(false);
@@ -270,7 +270,7 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <FluxcastContext.Provider
+    <NearcastContext.Provider
       value={{
         serverUrl,
         userName,
@@ -298,14 +298,14 @@ export function FluxcastProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-    </FluxcastContext.Provider>
+    </NearcastContext.Provider>
   );
 }
 
-export function useFluxcast() {
-  const context = useContext(FluxcastContext);
+export function useNearcast() {
+  const context = useContext(NearcastContext);
   if (!context) {
-    throw new Error('useFluxcast must be used within a FluxcastProvider');
+    throw new Error('useNearcast must be used within a NearcastProvider');
   }
   return context;
 }

@@ -1,5 +1,5 @@
 /**
- * Fluxcast Mobile — Shared Data Types & Protocol Definitions
+ * Nearcast Mobile — Shared Data Types & Protocol Definitions
  */
 
 export type ScaleMode = 'fit' | 'fill' | 'stretch';

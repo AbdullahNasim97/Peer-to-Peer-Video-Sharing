@@ -49,7 +49,7 @@ export function FeaturesModal({ isOpen, onClose }: FeaturesModalProps) {
       <div className="modal-content" style={{ maxWidth: '680px', width: '92%' }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.25rem' }}>
-            <Zap size={20} color="var(--brand-light)" /> Fluxcast Capabilities
+            <Zap size={20} color="var(--brand-light)" /> Nearcast Capabilities
           </h2>
           <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />

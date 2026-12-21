@@ -1,9 +1,9 @@
 /**
- * Fluxcast Mobile — Theme Design System
+ * Nearcast Mobile — Theme Design System
  * 6 curated themes with OLED pitch-black, synthwave, nord, solarized, and minimal palettes.
  */
 
-export type MobileThemeId = 'cobalt' | 'oled' | 'synthwave' | 'nord' | 'solarized' | 'minimal';
+export type MobileThemeId = 'nearcast' | 'cobalt' | 'oled' | 'synthwave' | 'nord' | 'solarized' | 'minimal';
 
 export interface MobileTheme {
   id: MobileThemeId;
@@ -66,10 +66,42 @@ const baseTypography = {
 };
 
 export const themePresets: Record<MobileThemeId, MobileTheme> = {
+  nearcast: {
+    id: 'nearcast',
+    name: 'Nearcast Ember',
+    badge: 'Default',
+    description: 'Neutral ink surfaces with warm ember orange accents',
+    isDark: true,
+    colors: {
+      bgApp: '#0b0d11',
+      bgCard: '#12151b',
+      bgElevated: '#1a1e26',
+      bgInput: '#161a21',
+      border: '#2e3542',
+      borderLight: 'rgba(255, 255, 255, 0.1)',
+      primary: '#c2410c',
+      primaryDark: '#9a3412',
+      primaryTint: 'rgba(251, 146, 60, 0.15)',
+      accent: '#fb923c',
+      live: '#10b981',
+      liveTint: 'rgba(16, 185, 129, 0.15)',
+      danger: '#ef4444',
+      dangerDark: '#dc2626',
+      dangerTint: 'rgba(239, 68, 68, 0.15)',
+      warning: '#eab308',
+      warningTint: 'rgba(234, 179, 8, 0.15)',
+      text: '#f4f5f7',
+      textSecondary: '#9ea6b4',
+      textMuted: '#8b94a3',
+      textDisabled: '#4b5362',
+    },
+    radius: baseRadius,
+    typography: baseTypography,
+  },
   cobalt: {
     id: 'cobalt',
     name: 'Obsidian Cobalt',
-    badge: 'Default',
+    badge: 'Blue',
     description: 'Electric sky accents against obsidian dark slate surfaces',
     isDark: true,
     colors: {
@@ -228,21 +260,21 @@ export const themePresets: Record<MobileThemeId, MobileTheme> = {
   },
   minimal: {
     id: 'minimal',
-    name: 'Minimal Light',
+    name: 'Daylight',
     badge: 'Light',
-    description: 'Ultra-clean porcelain canvas with high-contrast sapphire blue',
+    description: 'Warm paper-white surfaces with ember orange accents',
     isDark: false,
     colors: {
-      bgApp: '#f8fafc',
+      bgApp: '#faf9f7',
       bgCard: '#ffffff',
-      bgElevated: '#f1f5f9',
-      bgInput: '#f8fafc',
-      border: '#cbd5e1',
+      bgElevated: '#f3f2ef',
+      bgInput: '#faf9f7',
+      border: '#d6d3cc',
       borderLight: 'rgba(0, 0, 0, 0.08)',
-      primary: '#0284c7',
-      primaryDark: '#0369a1',
-      primaryTint: 'rgba(2, 132, 199, 0.12)',
-      accent: '#0369a1',
+      primary: '#c2410c',
+      primaryDark: '#9a3412',
+      primaryTint: 'rgba(194, 65, 12, 0.12)',
+      accent: '#9a3412',
       live: '#10b981',
       liveTint: 'rgba(16, 185, 129, 0.15)',
       danger: '#ef4444',
@@ -263,8 +295,8 @@ export const themePresets: Record<MobileThemeId, MobileTheme> = {
 import { mobileStorage } from '../services/storage';
 
 let currentThemeId: MobileThemeId = (() => {
-  const saved = mobileStorage.getItem('fluxcast_theme') as MobileThemeId;
-  return saved && themePresets[saved] ? saved : 'cobalt';
+  const saved = mobileStorage.getItem('nearcast_theme') as MobileThemeId;
+  return saved && themePresets[saved] ? saved : 'nearcast';
 })();
 
 export function setActiveTheme(id: MobileThemeId) {
@@ -274,12 +306,12 @@ export function setActiveTheme(id: MobileThemeId) {
 }
 
 export function getActiveTheme(): MobileTheme {
-  return themePresets[currentThemeId] || themePresets.cobalt;
+  return themePresets[currentThemeId] || themePresets.nearcast;
 }
 
 export const theme: MobileTheme = new Proxy({} as MobileTheme, {
   get(_target, prop: keyof MobileTheme) {
-    const active = themePresets[currentThemeId] || themePresets.cobalt;
+    const active = themePresets[currentThemeId] || themePresets.nearcast;
     return active[prop];
   },
 });

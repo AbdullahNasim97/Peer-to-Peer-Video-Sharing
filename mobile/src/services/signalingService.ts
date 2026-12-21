@@ -1,5 +1,5 @@
 /**
- * signalingService.ts — Socket.IO Signaling Client for Fluxcast Mobile
+ * signalingService.ts — Socket.IO Signaling Client for Nearcast Mobile
  */
 
 import { io, Socket } from 'socket.io-client';
@@ -35,7 +35,7 @@ class SignalingService {
   private callbacks: SignalingCallbacks = {};
 
   constructor() {
-    this.sessionToken = mobileStorage.getItem('fluxcast_session') || '';
+    this.sessionToken = mobileStorage.getItem('nearcast_session') || '';
   }
 
   public getSocket(): Socket | null {
@@ -93,7 +93,7 @@ class SignalingService {
 
     this.socket.on('session', ({ token }: { token: string }) => {
       this.sessionToken = token;
-      mobileStorage.setItem('fluxcast_session', token);
+      mobileStorage.setItem('nearcast_session', token);
     });
 
     this.socket.on('disconnect', (reason) => {

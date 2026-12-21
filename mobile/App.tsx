@@ -1,11 +1,11 @@
 /**
- * App.tsx — Fluxcast Mobile Root Application Entry
+ * App.tsx — Nearcast Mobile Root Application Entry
  */
 
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { FluxcastProvider, useFluxcast } from './src/context/FluxcastContext';
+import { NearcastProvider, useNearcast } from './src/context/NearcastContext';
 import { LobbyScreen } from './src/screens/LobbyScreen';
 import { ViewerScreen } from './src/screens/ViewerScreen';
 import { QrScannerScreen } from './src/screens/QrScannerScreen';
@@ -14,7 +14,7 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { theme as defaultTheme } from './src/styles/theme';
 
 function MainNavigator() {
-  const { roomState, setServerUrl, connectToServer, joinRoom } = useFluxcast();
+  const { roomState, setServerUrl, connectToServer, joinRoom } = useNearcast();
   const { theme, themeId } = useTheme();
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [isSplashVisible, setIsSplashVisible] = useState(true);
@@ -67,9 +67,9 @@ function MainNavigator() {
 export default function App() {
   return (
     <ThemeProvider>
-      <FluxcastProvider>
+      <NearcastProvider>
         <MainNavigator />
-      </FluxcastProvider>
+      </NearcastProvider>
     </ThemeProvider>
   );
 }

@@ -32,7 +32,7 @@ import {
   RefreshCw,
   Compass,
 } from 'lucide-react-native';
-import { useFluxcast } from '../context/FluxcastContext';
+import { useNearcast } from '../context/NearcastContext';
 import { SafeAreaContainer } from '../components/SafeAreaContainer';
 import { SettingsModal } from '../components/SettingsModal';
 import { theme } from '../styles/theme';
@@ -57,7 +57,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
     connectToServer,
     createRoom,
     joinRoom,
-  } = useFluxcast();
+  } = useNearcast();
 
   const [activeTab, setActiveTab] = useState<LobbyTab>('rooms');
   const [inputRoomCode, setInputRoomCode] = useState('');
@@ -109,7 +109,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
             <Radio size={20} color="#3b82f6" />
           </View>
           <View>
-            <Text style={styles.brandTitle}>FLUXCAST</Text>
+            <Text style={styles.brandTitle}>NEARCAST</Text>
             <View style={styles.statusRow}>
               <View
                 style={[

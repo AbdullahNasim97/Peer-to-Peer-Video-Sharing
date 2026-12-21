@@ -116,7 +116,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         </View>
 
         {/* Branding */}
-        <Text style={styles.brandTitle}>FLUXCAST</Text>
+        <Text style={styles.brandTitle}>NEARCAST</Text>
         <Text style={styles.brandSubtitle}>Peer-to-Peer Video & Screen Share</Text>
 
         {/* Feature Badges */}

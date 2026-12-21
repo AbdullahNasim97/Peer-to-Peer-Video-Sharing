@@ -42,13 +42,13 @@ async function loadCertificate(certDir) {
   }
 
   const { default: selfsigned } = await import('selfsigned');
-  const pems = await selfsigned.generate([{ name: 'commonName', value: 'fluxcast.local' }], {
+  const pems = await selfsigned.generate([{ name: 'commonName', value: 'nearcast.local' }], {
     days: 365,
     extensions: [{
       name: 'subjectAltName',
       altNames: [
         { type: 2, value: 'localhost' },
-        { type: 2, value: 'fluxcast.local' },
+        { type: 2, value: 'nearcast.local' },
         { type: 7, ip: '127.0.0.1' },
         ...ips.map((ip) => ({ type: 7, ip })),
       ],

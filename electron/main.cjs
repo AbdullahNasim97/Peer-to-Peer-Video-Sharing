@@ -72,7 +72,7 @@ if (!app.requestSingleInstanceLock()) {
     const win = new BrowserWindow({
       width: 1280,
       height: 800,
-      title: 'Fluxcast',
+      title: 'Nearcast',
       autoHideMenuBar: true,
       icon: path.join(__dirname, '../public/logo.png'),
       webPreferences: {
@@ -97,7 +97,7 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     win.loadURL(APP_URL);
-    if (isDev && process.env.FLUXCAST_DEVTOOLS) win.webContents.openDevTools();
+    if (isDev && process.env.NEARCAST_DEVTOOLS) win.webContents.openDevTools();
     win.on('closed', () => app.quit());
   }
 

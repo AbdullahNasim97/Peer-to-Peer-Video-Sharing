@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { readStoredTheme, saveTheme } from '../lib/storage';
 
-export type ThemeId = 'cobalt' | 'oled' | 'synthwave' | 'nord' | 'solarized' | 'minimal';
+export type ThemeId = 'nearcast' | 'cobalt' | 'oled' | 'synthwave' | 'nord' | 'solarized' | 'minimal';
 
 export interface ThemeOption {
   id: ThemeId;
@@ -19,10 +20,24 @@ export interface ThemeOption {
 
 export const THEMES: ThemeOption[] = [
   {
+    id: 'nearcast',
+    name: 'Nearcast Ember',
+    description: 'Neutral ink surfaces with warm ember orange accents',
+    badge: 'Default',
+    isDark: true,
+    colors: {
+      bg: '#0b0d11',
+      surface: '#12151b',
+      border: '#2e3542',
+      primary: '#c2410c',
+      accent: '#fb923c',
+    },
+  },
+  {
     id: 'cobalt',
     name: 'Obsidian Cobalt',
     description: 'Electric sky accents against obsidian dark slate surfaces',
-    badge: 'Default',
+    badge: 'Blue',
     isDark: true,
     colors: {
       bg: '#090d16',
@@ -90,16 +105,16 @@ export const THEMES: ThemeOption[] = [
   },
   {
     id: 'minimal',
-    name: 'Minimal Light',
-    description: 'Ultra-clean porcelain canvas with high-contrast sapphire blue',
+    name: 'Daylight',
+    description: 'Warm paper-white surfaces with ember orange accents',
     badge: 'Light',
     isDark: false,
     colors: {
-      bg: '#f8fafc',
+      bg: '#faf9f7',
       surface: '#ffffff',
-      border: '#cbd5e1',
-      primary: '#0284c7',
-      accent: '#0369a1',
+      border: '#d6d3cc',
+      primary: '#c2410c',
+      accent: '#9a3412',
     },
   },
 ];
@@ -115,16 +130,14 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeId>(() => {
-    if (typeof window === 'undefined') return 'cobalt';
-    const saved = localStorage.getItem('fluxcast_theme') as ThemeId;
-    return THEMES.some(t => t.id === saved) ? saved : 'cobalt';
+    if (typeof window === 'undefined') return 'nearcast';
+    const saved = readStoredTheme() as ThemeId | null;
+    return THEMES.some(t => t.id === saved) ? (saved as ThemeId) : 'nearcast';
   });
 
   const setTheme = (newTheme: ThemeId) => {
     setThemeState(newTheme);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('fluxcast_theme', newTheme);
-    }
+    saveTheme(newTheme);
   };
 
   useEffect(() => {

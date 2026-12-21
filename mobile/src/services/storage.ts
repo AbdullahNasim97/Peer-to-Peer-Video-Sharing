@@ -1,34 +1,50 @@
 /**
  * mobile/src/services/storage.ts
- * Cross-platform persistent storage utility for React Native mobile client.
- * Uses globalThis.localStorage when running in Hermes / RN Web, with in-memory fallback.
+ * Cross-platform storage for the React Native client.
+ * Uses globalThis.localStorage when it exists (RN Web), otherwise memory only.
+ * Note: on native Android/iOS there is no localStorage, so values last only
+ * until the app is closed. Persisting them needs a native storage module.
  */
 
+type WebStorage = { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
+
 const memoryStore = new Map<string, string>();
+const webStorage = (): WebStorage | null =>
+  (globalThis as unknown as { localStorage?: WebStorage }).localStorage ?? null;
+
+function rawGet(key: string): string | null {
+  try {
+    const store = webStorage();
+    if (store) return store.getItem(key);
+  } catch { /* storage blocked */ }
+  return memoryStore.get(key) ?? null;
+}
+function rawSet(key: string, value: string): void {
+  try {
+    webStorage()?.setItem(key, value);
+  } catch { /* storage blocked */ }
+  memoryStore.set(key, value);
+}
+function rawRemove(key: string): void {
+  try {
+    webStorage()?.removeItem(key);
+  } catch { /* storage blocked */ }
+  memoryStore.delete(key);
+}
 
 export const mobileStorage = {
-  getItem: (key: string): string | null => {
-    try {
-      if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
-        return (globalThis as any).localStorage.getItem(key);
-      }
-    } catch {}
-    return memoryStore.get(key) || null;
+  /** Values saved under the app's old name (fluxcast_*) are moved to nearcast_* on first read. */
+  getItem(key: string): string | null {
+    const value = rawGet(key);
+    if (value !== null || !key.startsWith('nearcast_')) return value;
+    const oldKey = 'fluxcast_' + key.slice('nearcast_'.length);
+    const old = rawGet(oldKey);
+    if (old !== null) {
+      rawSet(key, old);
+      rawRemove(oldKey);
+    }
+    return old;
   },
-  setItem: (key: string, value: string): void => {
-    try {
-      if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
-        (globalThis as any).localStorage.setItem(key, value);
-      }
-    } catch {}
-    memoryStore.set(key, value);
-  },
-  removeItem: (key: string): void => {
-    try {
-      if (typeof globalThis !== 'undefined' && (globalThis as any).localStorage) {
-        (globalThis as any).localStorage.removeItem(key);
-      }
-    } catch {}
-    memoryStore.delete(key);
-  },
+  setItem: rawSet,
+  removeItem: rawRemove,
 };

@@ -16,7 +16,7 @@ export function getAllLocalNetworkIps() {
 
 /** Logs the addresses the server can be reached on. */
 export function logAvailableAddresses(port, protocol = 'https') {
-  console.log(`\n🚀 Fluxcast signaling server (${protocol.toUpperCase()}, port ${port})`);
+  console.log(`\n🚀 Nearcast signaling server (${protocol.toUpperCase()}, port ${port})`);
   for (const ip of getAllLocalNetworkIps()) console.log(`  📡 ${protocol}://${ip}:${port}`);
   console.log('');
 }

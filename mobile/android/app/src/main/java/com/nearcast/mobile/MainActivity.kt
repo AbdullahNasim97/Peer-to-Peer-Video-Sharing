@@ -1,4 +1,4 @@
-package com.fluxcast.mobile
+package com.nearcast.mobile
 
 import android.os.Build
 import android.os.Bundle

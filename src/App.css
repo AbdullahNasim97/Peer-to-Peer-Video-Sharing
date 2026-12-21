@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Fluxcast — High-Performance LAN Screen & Audio Mesh
+   Nearcast — High-Performance LAN Screen & Audio Mesh
    Engineering Design System (Linear / Discord aesthetic)
    Strict One-Screen Rule Viewport Enforced (100dvh, zero page scroll)
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -475,7 +475,7 @@
   font-size: 11px;
   color: var(--brand-sky);
   z-index: 25;
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  border: 1px solid var(--brand-glow);
   pointer-events: none;
   min-width: 170px;
   box-shadow: var(--shadow-md);
@@ -1435,7 +1435,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   Professional Clean Engineering UI — Fluxcast
+   Professional Clean Engineering UI — Nearcast
    Restrained, high-contrast, zero-slop layout (One-Screen rule compliant)
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -1956,7 +1956,7 @@
   background: rgba(15, 23, 42, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  border: 1px solid var(--brand-glow);
   padding: 6px 14px;
   border-radius: var(--radius-full);
   display: flex;
@@ -1966,14 +1966,14 @@
   color: var(--brand-sky);
   cursor: pointer;
   z-index: 15;
-  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.15);
+  box-shadow: 0 4px 16px var(--brand-tint);
   transition: all 0.2s ease;
 }
 
 .unmute-audio-banner:hover {
   border-color: var(--brand-sky);
   background: rgba(24, 34, 52, 0.95);
-  box-shadow: 0 4px 20px rgba(56, 189, 248, 0.3);
+  box-shadow: 0 4px 20px var(--brand-glow);
 }
 
 /* ── Welcome Screen ──────────────────────────────────────────────────────── */

@@ -84,7 +84,7 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
           <CameraIcon size={44} color={theme.colors.primary} />
           <Text style={styles.permissionTitle}>Camera Access Required</Text>
           <Text style={styles.permissionDesc}>
-            Fluxcast needs camera access to scan your computer screen's QR code for instant zero-config pairing.
+            Nearcast needs camera access to scan your computer screen's QR code for instant zero-config pairing.
           </Text>
           <TouchableOpacity
             style={styles.actionBtn}
@@ -135,7 +135,7 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
             <View style={[styles.corner, styles.cornerBR]} />
           </View>
           <Text style={styles.reticleHint}>
-            Point camera at the QR code shown in Fluxcast desktop
+            Point camera at the QR code shown in Nearcast desktop
           </Text>
         </View>
 

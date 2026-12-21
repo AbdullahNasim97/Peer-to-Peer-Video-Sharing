@@ -90,7 +90,7 @@ export class AppErrorBoundary extends Component<Props, State> {
                   lineHeight: 1.5,
                 }}
               >
-                An unexpected interface issue occurred. Fluxcast prevented a full app crash.
+                An unexpected interface issue occurred. Nearcast prevented a full app crash.
               </p>
               {this.state.error && (
                 <div
@@ -126,7 +126,7 @@ export class AppErrorBoundary extends Component<Props, State> {
               }}
             >
               <RefreshCw size={15} />
-              <span>Reload Fluxcast</span>
+              <span>Reload Nearcast</span>
             </button>
           </div>
         </div>
