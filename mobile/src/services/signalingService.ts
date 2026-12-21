@@ -3,7 +3,6 @@
  */
 
 import { io, Socket } from 'socket.io-client';
-import * as Crypto from 'expo-crypto';
 import { mobileStorage } from './storage';
 import type { RoomState, ChatMessage, LobbyState } from '../types';
 
@@ -30,17 +29,13 @@ export type SignalingCallbacks = {
 class SignalingService {
   private socket: Socket | null = null;
   private currentServerUrl: string = '';
-  private fingerprint: string = '';
+  /** Server-issued session token; sent back on reconnect to keep our room seat. */
+  private sessionToken: string = '';
   private userName: string = 'Mobile User';
   private callbacks: SignalingCallbacks = {};
 
   constructor() {
-    let savedFp = mobileStorage.getItem('fluxcast_fingerprint');
-    if (!savedFp) {
-      savedFp = 'flux-mob-' + Crypto.randomUUID();
-      mobileStorage.setItem('fluxcast_fingerprint', savedFp);
-    }
-    this.fingerprint = savedFp;
+    this.sessionToken = mobileStorage.getItem('fluxcast_session') || '';
   }
 
   public getSocket(): Socket | null {
@@ -91,9 +86,14 @@ class SignalingService {
       console.log(`[Signaling] Connected with ID: ${this.socket?.id}`);
       this.socket?.emit('set-name', {
         name: this.userName,
-        fingerprint: this.fingerprint,
+        sessionToken: this.sessionToken,
       });
       this.callbacks.onConnect?.();
+    });
+
+    this.socket.on('session', ({ token }: { token: string }) => {
+      this.sessionToken = token;
+      mobileStorage.setItem('fluxcast_session', token);
     });
 
     this.socket.on('disconnect', (reason) => {

@@ -95,7 +95,7 @@ export function ViewerRoom({ userName }: ViewerRoomProps) {
         background: connectionStatus === 'streaming' ? 'var(--live-tint)' : 'var(--bg-elevated)',
         borderColor: connectionStatus === 'streaming' ? 'rgba(16, 185, 129, 0.3)' : 'var(--border-subtle)'
       }}>
-        {connectionStatus === 'streaming' ? 'CONNECTED' : connectionStatus.toUpperCase()}
+        {connectionStatus === 'streaming' ? 'CONNECTED' : !isBroadcasting ? 'WAITING' : connectionStatus === 'failed' ? 'CONNECTION FAILED' : 'CONNECTING'}
       </span>
       <button className="btn btn-danger" onClick={leaveRoom}>
          <LogOut size={13} />

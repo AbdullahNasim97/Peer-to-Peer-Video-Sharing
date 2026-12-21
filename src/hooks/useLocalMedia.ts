@@ -4,127 +4,169 @@ export interface LocalMediaOptions {
   onStopBroadcast?: () => void;
 }
 
+export interface CaptureSources {
+  sources: { id: string; name: string; thumbnail: string }[];
+}
+
+interface ElectronBridge {
+  getSources?: () => Promise<CaptureSources['sources']>;
+  selectSource?: (id: string) => void;
+}
+export const getElectron = () => (window as unknown as { electron?: ElectronBridge }).electron;
+
+const MIC_CONSTRAINTS: MediaTrackConstraints = {
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+  sampleRate: 48000,
+};
+
+/**
+ * Local capture: the microphone and the shared screen.
+ *
+ * The microphone is opened only when the user turns it on inside a room
+ * (never on page load), starts muted, and is released by releaseMic().
+ */
 export function useLocalMedia({ onStopBroadcast }: LocalMediaOptions = {}) {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
-  const [micEnabled, setMicEnabled] = useState(true);
+  const [micEnabled, setMicEnabledState] = useState(false);
 
-  // Concurrency and active track guards
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const micRequestRef = useRef<Promise<MediaStream | null> | null>(null);
   const isCapturingRef = useRef(false);
   const activeVideoTrackRef = useRef<MediaStreamTrack | null>(null);
 
-  // Capture Mic
-  useEffect(() => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      console.warn('[Media] MediaDevices API not available');
-      return;
-    }
-
-    navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        sampleRate: 48000
-      }
-    }).then(stream => {
-      setMicStream(stream);
-      stream.getAudioTracks().forEach(t => t.enabled = micEnabled);
-      console.log('[Media] Mic captured');
-    }).catch(err => {
-      console.warn('[Media] Mic capture failed', err);
-    });
-
-    return () => {
-      setMicStream(prev => {
-        prev?.getTracks().forEach(t => t.stop());
+  const acquireMic = useCallback(async (): Promise<MediaStream | null> => {
+    if (micStreamRef.current) return micStreamRef.current;
+    if (micRequestRef.current) return micRequestRef.current;
+    if (!navigator.mediaDevices?.getUserMedia) return null;
+    micRequestRef.current = navigator.mediaDevices
+      .getUserMedia({ audio: MIC_CONSTRAINTS })
+      .then((stream) => {
+        micStreamRef.current = stream;
+        setMicStream(stream);
+        return stream;
+      })
+      .catch((err) => {
+        console.warn('[Media] Mic capture failed', err);
         return null;
+      })
+      .finally(() => {
+        micRequestRef.current = null;
       });
-    };
+    return micRequestRef.current;
   }, []);
 
-  // Sync mic track state
-  useEffect(() => {
-    if (micStream) {
-      micStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+  /**
+   * Turns the mic on or off. Turning it on opens the device the first time.
+   * Resolves to the resulting state (false when no mic could be opened).
+   */
+  const setMicEnabled = useCallback(async (enabled: boolean): Promise<boolean> => {
+    if (!enabled) {
+      micStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = false));
+      setMicEnabledState(false);
+      return false;
     }
-  }, [micEnabled, micStream]);
+    const stream = await acquireMic();
+    if (!stream) {
+      setMicEnabledState(false);
+      return false;
+    }
+    stream.getAudioTracks().forEach((t) => (t.enabled = true));
+    setMicEnabledState(true);
+    return true;
+  }, [acquireMic]);
+
+  /** Stops the mic device entirely (on leaving a room). */
+  const releaseMic = useCallback(() => {
+    micStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micStreamRef.current = null;
+    setMicStream(null);
+    setMicEnabledState(false);
+  }, []);
+
+  useEffect(() => () => micStreamRef.current?.getTracks().forEach((t) => t.stop()), []);
 
   const stopScreenCapture = useCallback(() => {
     activeVideoTrackRef.current = null;
-    setLocalStream(prev => {
-      prev?.getTracks().forEach(t => t.stop());
+    setLocalStream((prev) => {
+      prev?.getTracks().forEach((t) => t.stop());
       return null;
     });
   }, []);
 
-  const startScreenCapture = useCallback(async (resolution = 720, fps = 30) => {
-    if (isCapturingRef.current) {
-      console.warn('[Media] Screen capture already initiating, skipping duplicate invocation');
-      return null;
+  /** Wires up a captured screen stream: content hint and the browser's "Stop sharing" button. */
+  const adoptScreenStream = useCallback((stream: MediaStream) => {
+    setLocalStream(stream);
+    const videoTrack = stream.getVideoTracks()[0];
+    if (videoTrack) {
+      videoTrack.contentHint = 'motion';
+      activeVideoTrackRef.current = videoTrack;
+      videoTrack.onended = () => {
+        if (activeVideoTrackRef.current !== videoTrack) return;
+        activeVideoTrackRef.current = null;
+        stopScreenCapture();
+        onStopBroadcast?.();
+      };
     }
+  }, [onStopBroadcast, stopScreenCapture]);
+
+  const startScreenCapture = useCallback(async (
+    resolution = 720,
+    fps = 30,
+  ): Promise<MediaStream | CaptureSources | null> => {
+    if (isCapturingRef.current) return null;
     isCapturingRef.current = true;
 
     try {
-      // Check if we are in Electron and have the native picker bridge
-      const electron = (window as any).electron;
+      // Electron: show our own source picker first.
+      const electron = getElectron();
       if (electron?.getSources) {
-        const sources = await electron.getSources();
-        return { sources };
+        return { sources: await electron.getSources() };
       }
-
-      let stream: MediaStream | null = null;
-      try {
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { 
-            height: { ideal: resolution }, 
-            frameRate: { ideal: fps }
-          },
-          audio: true
-        });
-      } catch (err: any) {
-        if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
-          console.log('[Media] User dismissed or cancelled screen share dialog');
-          return null;
-        }
-        console.error('[Media] getDisplayMedia error:', err);
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        console.warn('[Media] Screen sharing is not supported in this browser');
         return null;
       }
 
-      if (!stream) return null;
-
-      setLocalStream(stream);
-
-      const videoTrack = stream.getVideoTracks()[0];
-      if (videoTrack) {
-        videoTrack.contentHint = 'motion';
-        activeVideoTrackRef.current = videoTrack;
-        videoTrack.onended = () => {
-          // Strictly verify this is still the active track to prevent stale cleanup
-          if (activeVideoTrackRef.current === videoTrack) {
-            activeVideoTrackRef.current = null;
-            stopScreenCapture();
-            onStopBroadcast?.();
-          }
-        };
-      }
-
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } },
+        audio: true,
+      });
+      adoptScreenStream(stream);
       return stream;
-    } catch (e) {
-      console.error('[Media] startScreenCapture error:', e);
+    } catch (err) {
+      const name = (err as DOMException)?.name;
+      if (name !== 'NotAllowedError' && name !== 'AbortError') {
+        console.error('[Media] getDisplayMedia error:', err);
+      }
       return null;
     } finally {
       isCapturingRef.current = false;
     }
-  }, [onStopBroadcast, stopScreenCapture]);
+  }, [adoptScreenStream]);
+
+  /** Applies a new resolution/FPS to the stream being shared, without restarting it. */
+  const applyCaptureQuality = useCallback(async (resolution: number, fps: number) => {
+    const track = activeVideoTrackRef.current;
+    if (!track) return;
+    try {
+      await track.applyConstraints({ height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } });
+    } catch (err) {
+      console.warn('[Media] Could not change capture quality', err);
+    }
+  }, []);
 
   return {
     localStream,
     micStream,
     micEnabled,
     setMicEnabled,
-    setLocalStream,
+    releaseMic,
+    adoptScreenStream,
     startScreenCapture,
-    stopScreenCapture
+    stopScreenCapture,
+    applyCaptureQuality,
   };
 }

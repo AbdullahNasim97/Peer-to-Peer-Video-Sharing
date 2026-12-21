@@ -14,24 +14,16 @@ import { useEscapeKey } from './hooks/useEscapeKey';
 
 import { ArrowRight, Shuffle, Wifi, ShieldCheck, Zap } from 'lucide-react';
 import type { Role } from './types';
+import { readStoredName, readHashRoom, saveName } from './lib/storage';
 import './App.css';
 
 export default function App() {
   // ── Persistence & Identity ───────────────────────────────────────────────
-  const storedName = localStorage.getItem('fluxcast_username') || localStorage.getItem('bridgelet_username');
+  const [storedName] = useState(() => readStoredName());
   const [viewerName, setViewerName] = useState(storedName || generateDeviceName());
-  
-  const initialHash = typeof window !== 'undefined' ? decodeURIComponent(window.location.hash.replace('#', '')).trim() : '';
-  const savedRoom = typeof window !== 'undefined' ? (localStorage.getItem('fluxcast_active_room') || '') : '';
-  const targetRoom = initialHash || savedRoom;
 
-  const determineInitialRole = (): Role => {
-    if (targetRoom) return 'lobby'; // Will automatically reconnect into the room
-    if (storedName) return 'lobby';
-    return 'selection';
-  };
-
-  const [role, setRole] = useState<Role>(determineInitialRole);
+  // A room link (#room) or a saved name skips the first-run screen.
+  const [role, setRole] = useState<Role>(() => (readHashRoom() || storedName ? 'lobby' : 'selection'));
 
   // ── UI Modal State ───────────────────────────────────────────────────────
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -40,14 +32,13 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isThemeOpen, setIsThemeOpen] = useState(false);
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
-  const [passwordModal, setPasswordModal] = useState<{ isOpen: boolean; roomId: string } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{ isOpen: boolean, title: string, message: string, onConfirm: () => void } | null>(null);
 
   // ── Contexts ─────────────────────────────────────────────────────────────
   const { 
-    socket, 
-    isConnected,
-    lobbyState, 
+    socket,
+    sessionReady,
+    lobbyState,
     invitation, 
     setInvitation, 
     setName, 
@@ -61,43 +52,46 @@ export default function App() {
     leaveRoom, 
     banInfo,
     sourcePicker,
+    passwordPrompt,
+    clearPasswordPrompt,
     chatMessages: roomChatMessages,
     sendMessage: sendRoomMessage,
   } = useRoom();
 
   // ── Navigation & Routing ─────────────────────────────────────────────────
-  const lastAttemptedHash = useRef('');
+  // A #room link is joined once per link per session. Reloads need no join:
+  // the server resumes this tab's seat from its session token.
+  const attemptedRoom = useRef('');
+  const roomId = roomState?.id;
   useEffect(() => {
-    const handleHash = () => {
-      const hash = decodeURIComponent(window.location.hash.replace('#', '')).trim();
-      const roomToJoin = hash || savedRoom;
-      const effectiveName = storedName || viewerName;
-      if (roomToJoin && role !== 'room' && effectiveName && isConnected) {
-        if (roomToJoin !== lastAttemptedHash.current || !roomState) {
-          lastAttemptedHash.current = roomToJoin;
-          setName(effectiveName);
-          joinRoom(roomToJoin);
-        }
-      }
+    const tryJoin = () => {
+      const target = readHashRoom();
+      if (!target || !sessionReady || roomId === target || attemptedRoom.current === target) return;
+      attemptedRoom.current = target;
+      joinRoom(target);
     };
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
-    return () => window.removeEventListener('hashchange', handleHash);
-  }, [role, joinRoom, setName, storedName, viewerName, savedRoom, isConnected, roomState]);
+    const onHashChange = () => {
+      attemptedRoom.current = '';
+      tryJoin();
+    };
+    tryJoin();
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [joinRoom, sessionReady, roomId]);
 
   useEffect(() => {
-    if (roomState?.id) {
-       window.location.hash = encodeURIComponent(roomState.id);
-       localStorage.setItem('fluxcast_active_room', roomState.id);
+    if (roomId) {
+       attemptedRoom.current = roomId;
+       if (readHashRoom() !== roomId) window.location.hash = encodeURIComponent(roomId);
        setRole('room');
        setIsChatOpen(false);
        setIsPeersOpen(false);
     } else if (role === 'room') {
-       window.location.hash = '';
-       localStorage.removeItem('fluxcast_active_room');
+       history.replaceState(null, '', window.location.pathname + window.location.search);
+       attemptedRoom.current = '';
        setRole('lobby');
     }
-  }, [roomState?.id, role]);
+  }, [roomId, role]);
 
   const handleBack = useCallback(() => {
     if (role === 'room') {
@@ -106,7 +100,6 @@ export default function App() {
         title: 'Leave Room?',
         message: 'Are you sure you want to leave this session? Any active broadcast will stop.',
         onConfirm: () => {
-          localStorage.removeItem('fluxcast_active_room');
           leaveRoom();
           setRole('lobby');
           setConfirmModal(null);
@@ -130,7 +123,7 @@ export default function App() {
   const updateIdentity = (name: string) => {
     setViewerName(name);
     setName(name);
-    localStorage.setItem('fluxcast_username', name);
+    saveName(name);
   };
 
   const isHost = roomState?.hostId === socket?.id;
@@ -233,13 +226,8 @@ export default function App() {
         onClosePeers={() => setIsPeersOpen(false)}
         onCloseFeatures={() => setIsFeaturesOpen(false)}
         onCloseHelp={() => setIsHelpOpen(false)}
-        onAcceptInvitation={(roomId, hasPass) => {
-          if (hasPass) {
-            setPasswordModal({ isOpen: true, roomId });
-          } else {
-            joinRoom(roomId);
-          }
-        }}
+        // The server asks for the password itself when the room needs one.
+        onAcceptInvitation={(roomId) => joinRoom(roomId)}
         onDeclineInvitation={() => setInvitation(null)}
         chatMessages={role === 'room' ? roomChatMessages : lobbyChatMessages}
         onSendChat={(txt) => {
@@ -271,20 +259,20 @@ export default function App() {
         onClose={() => setIsNameModalOpen(false)}
       />
 
-      {/* Invitation Password Modal */}
-      {passwordModal?.isOpen && (
+      {/* Password prompt: shown whenever the server says a room needs one */}
+      {passwordPrompt && (
         <InputDialogModal
-          isOpen={passwordModal.isOpen}
+          key={`${passwordPrompt.roomId}-${passwordPrompt.attempt}`}
+          isOpen
           title="Password Protected Room"
-          description={`Please enter the password to join room "${passwordModal.roomId}".`}
-          placeholder="Enter room password..."
+          description={passwordPrompt.wrong
+            ? `That password was wrong. Try again to join "${passwordPrompt.roomId}".`
+            : `Enter the password to join "${passwordPrompt.roomId}".`}
+          placeholder="Room password"
           inputType="password"
           confirmLabel="Join Room"
-          onConfirm={(pass) => {
-            joinRoom(passwordModal.roomId, pass);
-            setPasswordModal(null);
-          }}
-          onClose={() => setPasswordModal(null)}
+          onConfirm={(pass) => joinRoom(passwordPrompt.roomId, pass)}
+          onClose={clearPasswordPrompt}
         />
       )}
 

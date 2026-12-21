@@ -6,7 +6,6 @@ export type ScaleMode = 'fit' | 'fill' | 'stretch';
 export interface RoomParticipant {
   id: string;
   name: string;
-  fingerprint: string | null;
   isHost: boolean;
   micEnabled: boolean;
   isMutedByHost: boolean;

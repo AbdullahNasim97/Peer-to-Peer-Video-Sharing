@@ -3,7 +3,6 @@ import { Monitor, MonitorOff, Mic, MicOff, LogOut, Settings } from 'lucide-react
 import { useRoom } from '../context/RoomContext';
 import { RoomSettingsModal } from '../components/RoomSettingsModal';
 import { RoomLayout } from '../components/RoomLayout';
-import { BITRATE_TIERS } from '../lib/webrtcConfig';
 
 interface HostRoomProps {
   userName: string;
@@ -93,7 +92,11 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           id="host-resolution"
           aria-label="Resolution"
           value={resolution}
-          onChange={(e) => setResolution(Number(e.target.value))}
+          onChange={(e) => {
+            const newRes = Number(e.target.value);
+            setResolution(newRes);
+            setStreamingQuality(newRes, fps);
+          }}
           className="dropdown-select toolbar-select"
         >
           <option value={480}>480p</option>
@@ -107,8 +110,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           onChange={(e) => {
             const newFps = Number(e.target.value);
             setFps(newFps);
-            const targetBitrate = newFps >= 60 ? BITRATE_TIERS.ULTRA_60 : BITRATE_TIERS.HD_30;
-            setStreamingQuality(targetBitrate, newFps);
+            setStreamingQuality(resolution, newFps);
           }}
           className="dropdown-select toolbar-select"
         >

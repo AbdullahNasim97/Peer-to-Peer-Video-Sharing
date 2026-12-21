@@ -61,23 +61,27 @@ Complete technical and architectural documentation is maintained in the [`docume
 git clone <repo-url>
 cd peer-to-peer-video-sharing
 
-# Install root dependencies
+# Install dependencies (one install covers the web app, server and Electron)
 npm install
-
-# Install server dependencies
-cd server
-npm install
-cd ..
 ```
 
 ### 🖥️ Running the Application
 
 ```bash
-# Run both signaling server and frontend concurrently
+# Development: signaling server + Vite dev server with hot reload
 npm run start-all
 
-# Or run frontend desktop app via Electron
+# Production-style: build once, then the server serves the app itself
+npm run build
+npm run server        # https://<IP>:3001 and http://<IP>:3002
+
+# Desktop app (Electron)
 npm run electron:dev
+
+# Server integration tests (start their own server on a random port)
+npm test
 ```
+
+Ports can be changed with `PORT` (HTTPS) and `HTTP_PORT`. Phones need the **https** address if they want to use the microphone; browsers only allow the mic on secure pages.
 
 Open the provided local URL on any device connected to the same Wi-Fi network or hotspot.

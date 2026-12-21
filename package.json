@@ -16,7 +16,8 @@
     "preview": "vite preview",
     "mobile:start": "npm --prefix mobile run start",
     "mobile:android": "npm --prefix mobile run android",
-    "mobile:ios": "npm --prefix mobile run ios"
+    "mobile:ios": "npm --prefix mobile run ios",
+    "test": "node --test --test-isolation=none tests/signaling.test.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-basic-ssl": "^2.3.0",
@@ -62,7 +63,7 @@
     ],
     "win": {
       "target": "portable",
-      "icon": "public/vite.svg"
+      "icon": "public/logo.png"
     },
     "asarUnpack": [
       "server/**/*"

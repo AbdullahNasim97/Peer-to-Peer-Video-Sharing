@@ -7,7 +7,7 @@
  */
 
 import type { Socket } from 'socket.io-client';
-import { getRtcConfiguration, DEFAULT_VIDEO_BITRATE, sortCodecs, applySdpBandwidth } from './webrtcConfig';
+import { getRtcConfiguration, DEFAULT_VIDEO_BITRATE, sortCodecs } from './webrtcConfig';
 
 type OnTrack = (peerId: string, stream: MediaStream) => void;
 type OnStateChange = (peerId: string, state: RTCPeerConnectionState) => void;
@@ -94,21 +94,9 @@ export class PeerManager {
       console.log(`[WebRTC] ${peerId.slice(0, 6)} state → ${pc.connectionState}`);
       this.onStateChange(peerId, pc.connectionState);
 
+      // One ICE restart per failure (restartIce triggers renegotiation).
       if (pc.connectionState === 'failed') {
-        console.warn(`[WebRTC] Connection failed with ${peerId.slice(0, 6)}, retrying with STUN fallback...`);
-        try {
-          pc.setConfiguration(getRtcConfiguration(true));
-        } catch {}
-        this.restartIce(peerId);
-      }
-    };
-
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'failed') {
-        console.warn(`[WebRTC] ICE failed with ${peerId.slice(0, 6)}, retrying with STUN fallback...`);
-        try {
-          pc.setConfiguration(getRtcConfiguration(true));
-        } catch {}
+        console.warn(`[WebRTC] Connection failed with ${peerId.slice(0, 6)}, restarting ICE`);
         this.restartIce(peerId);
       }
     };
@@ -288,9 +276,7 @@ export class PeerManager {
     this.makingOffer[peerId] = true;
     try {
       console.log(`[WebRTC] Initiating offer for ${peerId.slice(0, 6)}`);
-      const offer = await pc.createOffer();
-      const mungedSdp = applySdpBandwidth(offer.sdp || '', this.currentBitrate);
-      await pc.setLocalDescription({ type: offer.type, sdp: mungedSdp });
+      await pc.setLocalDescription();
       this.socket.emit('offer', { offer: pc.localDescription, to: peerId });
     } catch (err) {
       console.error(`[WebRTC] startNegotiation error for ${peerId.slice(0, 6)}:`, err);
@@ -325,9 +311,7 @@ export class PeerManager {
       await pc.setRemoteDescription(offer);
       await this.flushPendingCandidates(peerId);
 
-      const answer = await pc.createAnswer();
-      const mungedSdp = applySdpBandwidth(answer.sdp || '', this.currentBitrate);
-      await pc.setLocalDescription({ type: answer.type, sdp: mungedSdp });
+      await pc.setLocalDescription();
       this.socket.emit('answer', { answer: pc.localDescription, to: peerId });
       this.ignoreOffer[peerId] = false;
 
@@ -437,14 +421,15 @@ export class PeerManager {
         params.encodings = [{}];
       }
 
+      // A ceiling, not a floor: congestion control may still go lower on busy Wi-Fi.
       params.encodings[0].maxBitrate = this.currentBitrate;
       params.encodings[0].maxFramerate = this.currentFps;
-      params.encodings[0].scaleResolutionDownBy = 1.0;
       params.encodings[0].priority = 'high';
       params.encodings[0].networkPriority = 'high';
-      (params as any).degradationPreference = 'maintain-resolution';
 
-      sender.setParameters(params).catch(() => {});
+      sender.setParameters(params).catch((err) => {
+        console.warn(`[WebRTC] setParameters failed for ${peerId.slice(0, 6)}:`, err);
+      });
     } catch {
       // Ignored
     }

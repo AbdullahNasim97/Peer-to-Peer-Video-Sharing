@@ -1,540 +1,483 @@
-import express from 'express';
-import { generateRoomName } from '../utils/nameGenerator.js';
-export const router = express.Router();
-
 /**
  * server/routes/signaling.js
- * 
- * Handles all real-time signaling for WebRTC peer discovery, room management,
- * and lobby persistence.
+ *
+ * Real-time signaling for rooms, the lobby and WebRTC negotiation.
+ *
+ * Identity: the server issues each client a random session token (`session`
+ * event). The client sends it back on reconnect to resume its seat. Tokens are
+ * never sent to other clients, and a token whose socket is still connected
+ * cannot be taken over by a second connection.
+ *
+ * Every handler validates its payload and runs inside try/catch, so a
+ * malformed message can never take the process down.
  */
+import crypto from 'crypto';
+import { generateRoomName } from '../utils/nameGenerator.js';
 
-// State management
-const rooms = new Map(); // roomId -> room object
-const users = new Map(); // socket.id -> user record
-const persistentUsers = new Map(); // fingerprint -> user record
-const offlineTimeouts = new Map(); // fingerprint -> setTimeout ID
+const LIMITS = {
+  name: 24,
+  roomId: 40,
+  password: 64,
+  chat: 500,
+  chatHistory: 200,
+  banMinutesMax: 7 * 24 * 60,
+};
+const ROOM_KEY = (id) => `room:${id}`;
+const isLoopback = (addr = '') => /^(::1|127\.|::ffff:127\.)/.test(addr);
 
-// Lobby chat history
-const lobbyMessages = [];
-const LOBBY_CHAT_LIMIT = 200;
+// ── Payload helpers ────────────────────────────────────────────────────────
+function cleanText(value, max) {
+  if (typeof value !== 'string') return '';
+  // Drop control characters, collapse whitespace.
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 
-// Configuration
-const OFFLINE_GRACE_PERIOD = 60000; // 60 seconds
-const STALE_ROOM_CHECK_INTERVAL = 300000; // 5 minutes
-const ROOM_ID_REGEX = /[^a-zA-Z0-9\s_-]/g; // Allow spaces now
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return { salt, hash: crypto.scryptSync(password, salt, 32) };
+}
+function checkPassword(record, password) {
+  if (!record) return true;
+  if (typeof password !== 'string') return false;
+  const hash = crypto.scryptSync(password, record.salt, 32);
+  return crypto.timingSafeEqual(hash, record.hash);
+}
 
-/**
- * Basic HTML escaping to prevent XSS.
- */
-function escapeHtml(text) {
-  if (typeof text !== 'string') return '';
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+/** Simple per-socket token bucket. */
+function rateLimiter(capacity, refillPerSec) {
+  let tokens = capacity;
+  let last = Date.now();
+  return () => {
+    const now = Date.now();
+    tokens = Math.min(capacity, tokens + ((now - last) / 1000) * refillPerSec);
+    last = now;
+    if (tokens < 1) return false;
+    tokens -= 1;
+    return true;
+  };
 }
 
 /**
- * Verify that the source and target sockets are in the same room.
- * Essential for preventing cross-room signaling leaks.
+ * Creates one independent signaling hub. Each call has its own state, so
+ * tests can run several servers in one process.
  */
-function verifySameRoom(socket, targetId) {
-  const user = users.get(socket.id);
-  const targetUser = users.get(targetId);
-  return user && targetUser && user.roomId === targetUser.roomId && user.roomId !== null;
-}
+export function createSignaling(io, options = {}) {
+  const graceMs = options.graceMs ?? 60_000;
+  const hostGraceMs = options.hostGraceMs ?? 20_000;
+  const log = options.log ?? console.log;
 
-/**
- * Periodically clean up rooms that have no active participants for a long time.
- */
-setInterval(() => {
-  const now = Date.now();
-  for (const [roomId, room] of rooms.entries()) {
-    // Only cleanup rooms that have been completely empty for a while
-    const anyParticipants = room.participants.length > 0;
-    const isVeryOld = now - room.createdAt > 3600000; // 1 hour safety cap
-    
-    if (!anyParticipants && isVeryOld) {
-      console.log(`[Cleanup] Removing stale empty room: ${roomId}`);
-      rooms.delete(roomId);
-    }
+  const rooms = new Map(); // roomId -> room
+  const sessions = new Map(); // token -> session
+  const bySocket = new Map(); // socket.id -> session
+  const lobbyMessages = [];
+
+  // ── Lobby broadcast, coalesced so bursts of changes send one update ─────
+  let lobbyTimer = null;
+  function broadcastLobbyState() {
+    if (lobbyTimer) return;
+    lobbyTimer = setTimeout(() => {
+      lobbyTimer = null;
+      io.emit('lobby-state', {
+        rooms: [...rooms.values()].map((r) => publicRoom(r, true)),
+        onlineUsers: [...sessions.values()]
+          .filter((s) => s.status === 'online' && s.socketId)
+          .map((s) => ({ id: s.socketId, name: s.name, status: s.status, roomId: s.roomId })),
+      });
+    }, 30);
   }
-}, STALE_ROOM_CHECK_INTERVAL);
 
-export function registerSignalingHandlers(socket, io) {
-  const socketIdShort = socket.id.slice(0, 6);
-  console.log(`[Signaling] Client connected: ${socketIdShort}`);
-
-  // Initialize with temporary record
-  users.set(socket.id, { 
-    id: socket.id, 
-    name: 'Anonymous', 
-    roomId: null, 
-    fingerprint: null, 
-    status: 'online',
-    connectedAt: Date.now() 
-  });
-
-  // Notify client of their initial state and lobby history
-  socket.emit('lobby-chat-history', lobbyMessages);
-  broadcastLobbyState(io);
-
-  // ── Session Management ─────────────────────────────────────────────────────
-
-  socket.on('set-name', (data) => {
-    const user = users.get(socket.id);
-    if (!user || !data) return;
-
-    const { name, fingerprint } = data;
-    const cleanName = escapeHtml((name || '').toString().trim().slice(0, 20)) || 'Anonymous';
-    
-    if (fingerprint) {
-      // Clear any pending removal for this fingerprint
-      if (offlineTimeouts.has(fingerprint)) {
-        clearTimeout(offlineTimeouts.get(fingerprint));
-        offlineTimeouts.delete(fingerprint);
-      }
-
-      // Check for persistent record to allow reconnection
-      let pUser = persistentUsers.get(fingerprint);
-      if (pUser) {
-        const oldId = pUser.id;
-        if (oldId && oldId !== socket.id) {
-          users.delete(oldId); // Clean up stale socket reference
-        }
-        
-        // Re-associate this socket with the persistent user
-        pUser.id = socket.id;
-        pUser.name = cleanName;
-        pUser.fingerprint = fingerprint;
-        pUser.status = 'online';
-        users.set(socket.id, pUser);
-        
-        // Restore room state if they were in one
-        if (pUser.roomId && rooms.has(pUser.roomId)) {
-           socket.join(pUser.roomId);
-           const room = rooms.get(pUser.roomId);
-
-           // Update room ownership/broadcasting references if they were the host/broadcaster
-           if (room.hostId === oldId || room.hostId === socket.id) {
-             room.hostId = socket.id;
-             console.log(`[Signaling] Restored Host ownership for ${socketIdShort} in ${pUser.roomId}`);
-           }
-           if (room.broadcasterId === oldId || room.broadcasterId === socket.id) {
-             room.broadcasterId = socket.id;
-           }
-
-           const pIdx = room.participants.findIndex(p => (fingerprint && p.fingerprint === fingerprint) || p.id === oldId);
-           if (pIdx !== -1) {
-             room.participants[pIdx].id = socket.id;
-             room.participants[pIdx].name = cleanName;
-             room.participants[pIdx].status = 'online';
-             if (room.hostId === socket.id) {
-               room.participants[pIdx].isHost = true;
-             }
-           } else {
-             room.participants.push({
-               id: socket.id,
-               name: cleanName,
-               fingerprint: fingerprint,
-               isHost: room.hostId === socket.id,
-               micEnabled: true,
-               isMutedByHost: false,
-               status: 'online'
-             });
-           }
-           
-           socket.emit('room-joined', { 
-             roomId: pUser.roomId, 
-             isHost: room.hostId === socket.id, 
-             roomState: sanitizeRoom(room) 
-           });
-           socket.emit('chat-history', room.messages);
-           
-           // Notify others that the user is back online
-           io.to(pUser.roomId).emit('room-state-update', sanitizeRoom(room));
-        }
-      } else {
-        user.name = cleanName;
-        user.fingerprint = fingerprint;
-        persistentUsers.set(fingerprint, user);
-      }
-    } else {
-      user.name = cleanName;
-    }
-
-    broadcastLobbyState(io);
-  });
-
-  // ── Room Management ────────────────────────────────────────────────────────
-
-  socket.on('create-room', ({ roomId, password }) => {
-    let cleanRoomId = (roomId || '').toString().trim().replace(ROOM_ID_REGEX, '');
-    
-    // Fallback for empty room name after cleaning
-    if (!cleanRoomId) {
-       cleanRoomId = generateRoomName().replace(ROOM_ID_REGEX, '');
-    }
-    if (rooms.has(cleanRoomId)) return socket.emit('error', { message: 'Room already exists' });
-
-    const user = users.get(socket.id);
-    const room = {
-      id: cleanRoomId,
-      password,
-      hostId: socket.id,
-      participants: [{ 
-        id: socket.id, 
-        name: user.name, 
-        fingerprint: user.fingerprint,
-        isHost: true, 
-        micEnabled: true, 
-        isMutedByHost: false,
-        status: 'online'
-      }],
-      settings: {
-        allowMic: true,
-        allowChatLinks: true,
-        isLocked: !!password
-      },
-      messages: [],
-      bans: new Map(), // fingerprint -> expiry
-      broadcasterId: null,
-      isBroadcasting: false,
-      createdAt: Date.now()
+  function publicRoom(room, lobbyOnly = false) {
+    const base = {
+      id: room.id,
+      participantsCount: room.participants.length,
+      isLocked: !!room.password,
+      isBroadcasting: room.isBroadcasting,
+      broadcasterId: room.isBroadcasting ? sessionSocket(room.hostToken) : null,
     };
-
-    rooms.set(cleanRoomId, room);
-    user.roomId = cleanRoomId;
-    if (user.fingerprint) {
-      const pUser = persistentUsers.get(user.fingerprint);
-      if (pUser) pUser.roomId = cleanRoomId;
-    }
-    socket.join(cleanRoomId);
-
-    socket.emit('room-joined', { roomId: cleanRoomId, isHost: true, roomState: sanitizeRoom(room) });
-    broadcastLobbyState(io);
-    console.log(`[Signaling] Room created: ${cleanRoomId} by ${socketIdShort}`);
-  });
-
-  socket.on('join-room', ({ roomId, password }) => {
-    const room = rooms.get(roomId);
-    if (!room) return socket.emit('error', { message: 'Room not found' });
-
-    const user = users.get(socket.id);
-    if (!user) return;
-
-    // Check ban status via fingerprint
-    const banExpiry = user.fingerprint ? room.bans.get(user.fingerprint) : null;
-    if (banExpiry && banExpiry > Date.now()) {
-      return socket.emit('banned', { expiry: banExpiry });
-    }
-
-    if (room.password && room.password !== password) {
-      return socket.emit('error', { message: 'Incorrect password' });
-    }
-
-    user.roomId = roomId;
-    if (user.fingerprint) {
-      const pUser = persistentUsers.get(user.fingerprint);
-      if (pUser) pUser.roomId = roomId;
-    }
-    socket.join(roomId);
-
-    const existingIdx = room.participants.findIndex(p => (user.fingerprint && p.fingerprint === user.fingerprint) || p.id === socket.id);
-    let isOriginalHost = (room.hostId === socket.id);
-    if (existingIdx !== -1) {
-      room.participants[existingIdx].id = socket.id;
-      room.participants[existingIdx].name = user.name;
-      room.participants[existingIdx].status = 'online';
-      if (room.participants[existingIdx].isHost || room.hostId === socket.id) {
-        room.hostId = socket.id;
-        room.participants[existingIdx].isHost = true;
-        isOriginalHost = true;
-      }
-    } else {
-      if (isOriginalHost) {
-        room.hostId = socket.id;
-      }
-      room.participants.push({ 
-        id: socket.id, 
-        name: user.name, 
-        fingerprint: user.fingerprint,
-        isHost: isOriginalHost, 
-        micEnabled: true, 
-        isMutedByHost: false,
-        status: 'online'
-      });
-    }
-
-    socket.emit('room-joined', { roomId, isHost: isOriginalHost, roomState: sanitizeRoom(room) });
-    socket.emit('chat-history', room.messages);
-    io.to(roomId).emit('room-state-update', sanitizeRoom(room));
-    broadcastLobbyState(io);
-    console.log(`[Signaling] ${socketIdShort} joined room: ${roomId}`);
-  });
-
-  socket.on('leave-room', () => {
-    handleLeaveRoom(socket, io, true);
-  });
-
-  // ── WebRTC Signaling ───────────────────────────────────────────────────────
-
-  socket.on('offer', ({ offer, to }) => {
-    if (verifySameRoom(socket, to)) {
-      socket.to(to).emit('offer', { from: socket.id, offer });
-    }
-  });
-
-  socket.on('answer', ({ answer, to }) => {
-    if (verifySameRoom(socket, to)) {
-      socket.to(to).emit('answer', { from: socket.id, answer });
-    }
-  });
-
-  socket.on('candidate', ({ candidate, to }) => {
-    if (verifySameRoom(socket, to)) {
-      socket.to(to).emit('candidate', { from: socket.id, candidate });
-    }
-  });
-
-  socket.on('broadcast-state', (isBroadcasting) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (room) {
-      room.isBroadcasting = isBroadcasting;
-      room.broadcasterId = isBroadcasting ? socket.id : null;
-      io.to(room.id).emit('room-state-update', sanitizeRoom(room));
-      broadcastLobbyState(io);
-      console.log(`[Signaling] Broadcast state in ${room.id} → ${isBroadcasting} (by ${socket.id.slice(0, 6)})`);
-    }
-  });
-
-  // ── Messaging ─────────────────────────────────────────────────────────────
-
-  socket.on('chat-message', (data) => {
-    const user = users.get(socket.id);
-    if (user && user.roomId) {
-      const room = rooms.get(user.roomId);
-      if (!room || !data) return;
-
-      const rawText = (data.text || '').toString().trim();
-      if (!rawText) return; // Prevent empty messages
-      
-      const text = rawText.slice(0, 500);
-
-      const msg = {
-        from: (data.from || user.name).toString().slice(0, 50),
-        text,
-        timestamp: Date.now(),
-        fromId: socket.id,
-      };
-
-      room.messages.push(msg);
-      if (room.messages.length > 200) room.messages.shift();
-      io.to(room.id).emit('chat-message', msg);
-    }
-  });
-
-  socket.on('lobby-chat-message', (data) => {
-    const user = users.get(socket.id);
-    if (!user || !data) return;
-    
-    const rawText = (data.text || '').toString().trim();
-    if (!rawText) return;
-
-    const text = rawText.slice(0, 500);
-
-    const msg = {
-      from: user.name,
-      text,
-      timestamp: Date.now(),
-      fromId: socket.id
+    if (lobbyOnly) return base;
+    return {
+      ...base,
+      hostId: sessionSocket(room.hostToken),
+      participants: room.participants.map((p) => {
+        const s = sessions.get(p.token);
+        return {
+          id: s?.socketId ?? `offline-${p.seat}`,
+          name: s?.name ?? 'Unknown',
+          isHost: p.token === room.hostToken,
+          micEnabled: p.micEnabled,
+          isMutedByHost: p.isMutedByHost,
+          status: s?.status ?? 'offline',
+        };
+      }),
+      settings: { ...room.settings },
     };
+  }
+  const sessionSocket = (token) => sessions.get(token)?.socketId ?? null;
 
-    lobbyMessages.push(msg);
-    if (lobbyMessages.length > LOBBY_CHAT_LIMIT) lobbyMessages.shift();
-    io.emit('lobby-chat-message', msg);
-  });
+  function emitRoomState(room) {
+    io.to(ROOM_KEY(room.id)).emit('room-state-update', publicRoom(room));
+  }
 
-  // ── Admin Actions ─────────────────────────────────────────────────────────
-
-  socket.on('kick-user', (targetId) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (room && room.hostId === socket.id) {
-      const targetSocket = io.sockets.sockets.get(targetId);
-      if (targetSocket) {
-        targetSocket.emit('kicked');
-        handleLeaveRoom(targetSocket, io, true);
-        console.log(`[Signaling] ${socketIdShort} kicked ${targetId.slice(0,6)} from ${room.id}`);
-      }
-    }
-  });
-
-  socket.on('ban-user', ({ targetId, durationMinutes }) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (room && room.hostId === socket.id) {
-       const targetUser = users.get(targetId);
-       if (!targetUser || !targetUser.fingerprint) return;
-       const expiry = Date.now() + durationMinutes * 60000;
-       room.bans.set(targetUser.fingerprint, expiry);
-       const targetSocket = io.sockets.sockets.get(targetId);
-       if (targetSocket) {
-         targetSocket.emit('banned', { expiry });
-         handleLeaveRoom(targetSocket, io, true);
-       }
-    }
-  });
-
-  socket.on('update-room-settings', (newSettings) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (room && room.hostId === socket.id) {
-      room.settings = { ...room.settings, ...newSettings };
-      io.to(room.id).emit('room-state-update', sanitizeRoom(room));
-      broadcastLobbyState(io);
-    }
-  });
-
-  socket.on('invite-user', (targetId) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (room && room.hostId === socket.id) {
-      io.to(targetId).emit('invite-received', {
-        from: user.name,
-        roomId: room.id,
-        hasPassword: !!room.password
-      });
-    }
-  });
-
-  socket.on('mute-user', ({ targetId, muted }) => {
-    const user = users.get(socket.id);
-    if (!user) return;
-    const room = rooms.get(user.roomId);
-    if (!room || room.hostId !== socket.id) return;
-
-    const participant = room.participants.find(p => p.id === targetId);
-    if (participant) {
-      participant.isMutedByHost = muted;
-      io.to(targetId).emit('host-muted', { muted });
-      io.to(room.id).emit('room-state-update', sanitizeRoom(room));
-    }
-  });
-
-  socket.on('toggle-mic', (enabled) => {
-    const user = users.get(socket.id);
-    if (!user || !user.roomId) return;
-    const room = rooms.get(user.roomId);
-    if (!room) return;
-    const participant = room.participants.find(p => p.id === socket.id);
-    if (participant) {
-      participant.micEnabled = !!enabled;
-      io.to(room.id).emit('room-state-update', sanitizeRoom(room));
-    }
-  });
-
-  // ── Disconnection ────────────────────────────────────────────────────────
-
-  socket.on('disconnect', (reason) => {
-    const user = users.get(socket.id);
-    console.log(`[Signaling] Client disconnected: ${socketIdShort} (${reason})`);
-
-    if (user) {
-      user.status = 'offline';
-      if (user.roomId && rooms.has(user.roomId)) {
-        const room = rooms.get(user.roomId);
-        const p = room.participants.find(pt => pt.id === socket.id);
-        if (p) p.status = 'offline';
-        io.to(user.roomId).emit('room-state-update', sanitizeRoom(room));
-      }
-
-      if (user.fingerprint) {
-        // Start grace period for re-connection
-        const timeout = setTimeout(() => {
-          console.log(`[Signaling] Grace period expired for ${user.name} (${user.fingerprint.slice(0,8)})`);
-          handleLeaveRoom(socket, io, true);
-          persistentUsers.delete(user.fingerprint);
-          offlineTimeouts.delete(user.fingerprint);
-          users.delete(socket.id);
-          broadcastLobbyState(io);
-        }, OFFLINE_GRACE_PERIOD);
-        offlineTimeouts.set(user.fingerprint, timeout);
-      } else {
-        handleLeaveRoom(socket, io, true);
-        users.delete(socket.id);
-        broadcastLobbyState(io);
-      }
-    }
-  });
-}
-
-function handleLeaveRoom(socket, io, force = false) {
-  const user = users.get(socket.id);
-  if (!user || !user.roomId) return;
-  const roomId = user.roomId;
-  const room = rooms.get(roomId);
-  if (!room) return;
-
-  if (force || !user.fingerprint) {
-    if (user.fingerprint) {
-      const pUser = persistentUsers.get(user.fingerprint);
-      if (pUser) pUser.roomId = null;
-    }
-    room.participants = room.participants.filter((p) => {
-      if (user.fingerprint && p.fingerprint) return p.fingerprint !== user.fingerprint;
-      return p.id !== socket.id;
+  function sendRoomJoined(socket, room, session) {
+    socket.emit('room-joined', {
+      roomId: room.id,
+      isHost: room.hostToken === session.token,
+      roomState: publicRoom(room),
     });
-    user.roomId = null;
-    socket.leave(roomId);
-
-    if (room.hostId === socket.id) {
-      console.log(`[Signaling] Host left, closing room: ${roomId}`);
-      io.to(roomId).emit('room-closed');
-      rooms.delete(roomId);
-      broadcastLobbyState(io);
-    } else {
-      if (room.broadcasterId === socket.id) {
-        room.isBroadcasting = false;
-        room.broadcasterId = null;
-      }
-      io.to(roomId).emit('room-state-update', sanitizeRoom(room));
-    }
+    socket.emit('chat-history', room.messages);
   }
-}
 
-function broadcastLobbyState(io) {
-  const state = {
-    rooms: Array.from(rooms.values()).map(r => sanitizeRoom(r, true)),
-    onlineUsers: Array.from(persistentUsers.values())
-      .filter(u => u.status === 'online')
-      .map(u => ({ id: u.id, name: u.name, status: u.status, roomId: u.roomId }))
-  };
-  io.emit('lobby-state', state);
-}
+  function closeRoom(room, reason) {
+    io.to(ROOM_KEY(room.id)).emit('room-closed', { reason });
+    for (const p of room.participants) {
+      const s = sessions.get(p.token);
+      if (!s) continue;
+      s.roomId = null;
+      const sock = s.socketId && io.sockets.sockets.get(s.socketId);
+      sock?.leave(ROOM_KEY(room.id));
+    }
+    rooms.delete(room.id);
+    log(`[Signaling] Room closed: ${room.id} (${reason})`);
+    broadcastLobbyState();
+  }
 
-function sanitizeRoom(room, publicOnly = false) {
-  const base = {
-    id: room.id,
-    participantsCount: room.participants.length,
-    isLocked: !!room.password,
-    isBroadcasting: room.isBroadcasting,
-    broadcasterId: room.broadcasterId
-  };
-  if (publicOnly) return base;
+  /** Removes a session from its current room. Closes the room if it hosted it. */
+  function leaveCurrentRoom(session, reason = 'left') {
+    const room = session.roomId && rooms.get(session.roomId);
+    session.roomId = null;
+    if (!room) return;
+    const sock = session.socketId && io.sockets.sockets.get(session.socketId);
+    sock?.leave(ROOM_KEY(room.id));
+    if (room.hostToken === session.token) {
+      closeRoom(room, reason === 'left' ? 'host-left' : reason);
+      return;
+    }
+    room.participants = room.participants.filter((p) => p.token !== session.token);
+    emitRoomState(room);
+    broadcastLobbyState();
+  }
+
+  function addToRoom(socket, session, room) {
+    if (session.roomId && session.roomId !== room.id) leaveCurrentRoom(session);
+    session.roomId = room.id;
+    if (!room.participants.some((p) => p.token === session.token)) {
+      room.participants.push({
+        token: session.token,
+        seat: room.nextSeat++,
+        micEnabled: false,
+        isMutedByHost: false,
+      });
+    }
+    socket.join(ROOM_KEY(room.id));
+    sendRoomJoined(socket, room, session);
+    emitRoomState(room);
+    broadcastLobbyState();
+  }
+
+  // ── Periodic cleanup of rooms with nobody online ────────────────────────
+  const sweep = setInterval(() => {
+    for (const room of rooms.values()) {
+      const anyoneOnline = room.participants.some((p) => sessions.get(p.token)?.status === 'online');
+      if (!anyoneOnline) closeRoom(room, 'empty');
+    }
+  }, 5 * 60_000);
+  sweep.unref?.();
+
+  function onConnection(socket) {
+    const short = socket.id.slice(0, 6);
+    const address = socket.handshake.address;
+    const chatAllowed = rateLimiter(8, 2);
+    let session = null;
+
+    // Safe event registration: validation errors and bugs are contained.
+    const on = (event, handler) => {
+      socket.on(event, (...args) => {
+        try {
+          handler(...args);
+        } catch (err) {
+          log(`[Signaling] ${event} from ${short} failed: ${err?.message ?? err}`);
+        }
+      });
+    };
+    const fail = (message) => socket.emit('error', { message });
+    // Most actions need a session; it is created by `set-name`.
+    const requireSession = () => session ?? (fail('Not signed in'), null);
+    const currentRoom = () => (session?.roomId ? rooms.get(session.roomId) ?? null : null);
+    const hostRoom = () => {
+      const room = currentRoom();
+      return room && room.hostToken === session.token ? room : null;
+    };
+    const participantInRoom = (room, socketId) => {
+      if (!isId(socketId)) return null;
+      const target = bySocket.get(socketId);
+      if (!target || target.roomId !== room.id) return null;
+      return target;
+    };
+
+    log(`[Signaling] Client connected: ${short}`);
+    socket.emit('lobby-chat-history', lobbyMessages);
+    broadcastLobbyState();
+
+    // ── Session ────────────────────────────────────────────────────────────
+    on('set-name', (data) => {
+      if (!isObj(data)) return;
+      const name = cleanText(data.name, LIMITS.name) || 'Anonymous';
+      // `fingerprint` is accepted from older clients as a token candidate.
+      const offered = typeof data.sessionToken === 'string' ? data.sessionToken
+        : typeof data.fingerprint === 'string' ? data.fingerprint : '';
+
+      if (session) {
+        session.name = name;
+        const room = currentRoom();
+        if (room) emitRoomState(room);
+        broadcastLobbyState();
+        return;
+      }
+
+      let resumed = sessions.get(offered);
+      // Refuse to resume a session that another live socket is using.
+      if (resumed && resumed.socketId && resumed.socketId !== socket.id && io.sockets.sockets.has(resumed.socketId)) {
+        resumed = undefined;
+      }
+
+      if (resumed) {
+        clearTimeout(resumed.graceTimer);
+        resumed.graceTimer = null;
+        if (resumed.socketId) bySocket.delete(resumed.socketId);
+        session = resumed;
+        session.socketId = socket.id;
+        session.status = 'online';
+        session.name = name;
+        session.address = address;
+      } else {
+        session = {
+          token: crypto.randomBytes(24).toString('base64url'),
+          socketId: socket.id,
+          name,
+          status: 'online',
+          roomId: null,
+          address,
+          graceTimer: null,
+        };
+        sessions.set(session.token, session);
+      }
+      bySocket.set(socket.id, session);
+      socket.emit('session', { token: session.token, resumed: !!resumed });
+
+      const room = currentRoom();
+      if (room) {
+        socket.join(ROOM_KEY(room.id));
+        sendRoomJoined(socket, room, session);
+        emitRoomState(room);
+      }
+      broadcastLobbyState();
+    });
+
+    // ── Rooms ──────────────────────────────────────────────────────────────
+    on('create-room', (data) => {
+      if (!requireSession()) return;
+      const payload = isObj(data) ? data : {};
+      let roomId = cleanText(payload.roomId, LIMITS.roomId) || generateRoomName();
+      if (rooms.has(roomId)) return fail('Room already exists');
+      const password = cleanText(payload.password, LIMITS.password);
+
+      if (session.roomId) leaveCurrentRoom(session);
+      const room = {
+        id: roomId,
+        password: password ? hashPassword(password) : null,
+        hostToken: session.token,
+        participants: [],
+        nextSeat: 1,
+        settings: { allowMic: true, allowChatLinks: true },
+        messages: [],
+        bans: new Map(), // token or address -> expiry
+        isBroadcasting: false,
+        createdAt: Date.now(),
+      };
+      rooms.set(roomId, room);
+      addToRoom(socket, session, room);
+      log(`[Signaling] Room created: ${roomId} by ${short}`);
+    });
+
+    on('join-room', (data) => {
+      if (!requireSession() || !isObj(data)) return;
+      const roomId = cleanText(data.roomId, LIMITS.roomId);
+      const room = rooms.get(roomId);
+      if (!room) return fail('Room not found');
+
+      if (session.roomId === room.id) return sendRoomJoined(socket, room, session);
+
+      const now = Date.now();
+      const banned = [session.token, isLoopback(address) ? null : address]
+        .some((key) => key && (room.bans.get(key) ?? 0) > now);
+      if (banned) {
+        const expiry = Math.max(room.bans.get(session.token) ?? 0, room.bans.get(address) ?? 0);
+        return socket.emit('banned', { expiry, roomId: room.id });
+      }
+      if (!checkPassword(room.password, data.password)) {
+        return socket.emit('password-required', {
+          roomId: room.id,
+          wrong: typeof data.password === 'string' && data.password.length > 0,
+        });
+      }
+      addToRoom(socket, session, room);
+      log(`[Signaling] ${short} joined room: ${room.id}`);
+    });
+
+    on('leave-room', () => {
+      if (!session) return;
+      leaveCurrentRoom(session);
+    });
+
+    // ── WebRTC relay (only between members of the same room) ──────────────
+    const relay = (event, key) => on(event, (data) => {
+      if (!session || !isObj(data) || !isId(data.to) || !isObj(data[key])) return;
+      const target = bySocket.get(data.to);
+      if (!target || !session.roomId || target.roomId !== session.roomId) return;
+      io.to(data.to).emit(event, { from: socket.id, [key]: data[key] });
+    });
+    relay('offer', 'offer');
+    relay('answer', 'answer');
+    relay('candidate', 'candidate');
+
+    on('broadcast-state', (isBroadcasting) => {
+      if (!session || typeof isBroadcasting !== 'boolean') return;
+      const room = hostRoom();
+      if (!room) return;
+      room.isBroadcasting = isBroadcasting;
+      emitRoomState(room);
+      broadcastLobbyState();
+    });
+
+    // ── Chat ───────────────────────────────────────────────────────────────
+    const chatMessage = (data) => {
+      if (!isObj(data)) return null;
+      const text = typeof data.text === 'string' ? data.text.trim().slice(0, LIMITS.chat) : '';
+      if (!text || !chatAllowed()) return null;
+      return { from: session.name, text, timestamp: Date.now(), fromId: socket.id };
+    };
+
+    on('chat-message', (data) => {
+      const room = session && currentRoom();
+      if (!room) return;
+      const msg = chatMessage(data);
+      if (!msg) return;
+      room.messages.push(msg);
+      if (room.messages.length > LIMITS.chatHistory) room.messages.shift();
+      io.to(ROOM_KEY(room.id)).emit('chat-message', msg);
+    });
+
+    on('lobby-chat-message', (data) => {
+      if (!session) return;
+      const msg = chatMessage(data);
+      if (!msg) return;
+      lobbyMessages.push(msg);
+      if (lobbyMessages.length > LIMITS.chatHistory) lobbyMessages.shift();
+      io.emit('lobby-chat-message', msg);
+    });
+
+    // ── Host moderation (target must be in the host's own room) ───────────
+    on('kick-user', (targetId) => {
+      const room = session && hostRoom();
+      const target = room && participantInRoom(room, targetId);
+      if (!target || target === session) return;
+      io.to(targetId).emit('kicked', { roomId: room.id });
+      leaveCurrentRoom(target, 'kicked');
+      log(`[Signaling] ${short} kicked ${targetId.slice(0, 6)} from ${room.id}`);
+    });
+
+    on('ban-user', (data) => {
+      const room = session && isObj(data) && hostRoom();
+      const target = room && participantInRoom(room, data.targetId);
+      if (!target || target === session) return;
+      const minutes = Number(data.durationMinutes);
+      const safeMinutes = Number.isFinite(minutes) && minutes > 0
+        ? Math.min(minutes, LIMITS.banMinutesMax) : 10;
+      const expiry = Date.now() + safeMinutes * 60_000;
+      room.bans.set(target.token, expiry);
+      if (target.address && !isLoopback(target.address)) room.bans.set(target.address, expiry);
+      io.to(data.targetId).emit('banned', { expiry, roomId: room.id });
+      leaveCurrentRoom(target, 'banned');
+    });
+
+    on('update-room-settings', (data) => {
+      const room = session && isObj(data) && hostRoom();
+      if (!room) return;
+      for (const key of ['allowMic', 'allowChatLinks']) {
+        if (typeof data[key] === 'boolean') room.settings[key] = data[key];
+      }
+      emitRoomState(room);
+    });
+
+    on('invite-user', (targetId) => {
+      const room = session && hostRoom();
+      if (!room || !isId(targetId)) return;
+      const target = bySocket.get(targetId);
+      if (!target || target.status !== 'online' || target.roomId === room.id) return;
+      io.to(targetId).emit('invite-received', {
+        from: session.name,
+        roomId: room.id,
+        hasPassword: !!room.password,
+      });
+    });
+
+    on('mute-user', (data) => {
+      const room = session && isObj(data) && hostRoom();
+      const target = room && participantInRoom(room, data.targetId);
+      if (!target || typeof data.muted !== 'boolean') return;
+      const p = room.participants.find((x) => x.token === target.token);
+      p.isMutedByHost = data.muted;
+      if (data.muted) p.micEnabled = false;
+      io.to(data.targetId).emit('host-muted', { muted: data.muted });
+      emitRoomState(room);
+    });
+
+    on('toggle-mic', (enabled) => {
+      const room = session && currentRoom();
+      if (!room || typeof enabled !== 'boolean') return;
+      const p = room.participants.find((x) => x.token === session.token);
+      if (!p) return;
+      const isHost = room.hostToken === session.token;
+      const allowed = isHost || (room.settings.allowMic && !p.isMutedByHost);
+      p.micEnabled = enabled && allowed;
+      emitRoomState(room);
+    });
+
+    // ── Disconnect: keep the seat for a grace period ──────────────────────
+    socket.on('disconnect', (reason) => {
+      log(`[Signaling] Client disconnected: ${short} (${reason})`);
+      if (!session || session.socketId !== socket.id) return;
+      bySocket.delete(socket.id);
+      const s = session;
+      s.status = 'offline';
+      s.socketId = null;
+      const room = currentRoom();
+      if (room) {
+        const p = room.participants.find((x) => x.token === s.token);
+        if (p) p.micEnabled = false;
+        emitRoomState(room);
+      }
+      const isHost = room && room.hostToken === s.token;
+      s.graceTimer = setTimeout(() => {
+        leaveCurrentRoom(s, isHost ? 'host-disconnected' : 'left');
+        sessions.delete(s.token);
+        broadcastLobbyState();
+      }, isHost ? hostGraceMs : graceMs);
+      s.graceTimer.unref?.();
+      broadcastLobbyState();
+    });
+  }
+
+  io.on('connection', onConnection);
+
   return {
-    ...base,
-    hostId: room.hostId,
-    participants: room.participants,
-    settings: room.settings
+    close() {
+      clearInterval(sweep);
+      clearTimeout(lobbyTimer);
+      for (const s of sessions.values()) clearTimeout(s.graceTimer);
+    },
+    stats: () => ({ rooms: rooms.size, sessions: sessions.size }),
   };
 }

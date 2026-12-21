@@ -1,21 +1,29 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSignaling } from './SignalingContext';
 import { useNotification } from './NotificationContext';
-import { useLocalMedia } from '../hooks/useLocalMedia';
+import { useLocalMedia, getElectron, type CaptureSources } from '../hooks/useLocalMedia';
 import { useMeshNetwork } from '../hooks/useMeshNetwork';
 import type { RoomState, StreamStats, StatsHistory } from '../types';
 import type { ChatMessage } from '../components/ChatPanel';
 import { audioEngine } from '../lib/audioEngine';
 import { statsStore, useStreamStats, useStatsPolling } from '../lib/statsStore';
-import { BITRATE_TIERS } from '../lib/webrtcConfig';
+import { bitrateFor } from '../lib/webrtcConfig';
 
 // ─── Sub-Context Definitions ───────────────────────────────────────────────
+
+interface PasswordPrompt {
+  roomId: string;
+  wrong: boolean;
+  attempt: number;
+}
 
 interface RoomDataContextType {
   roomState: RoomState | null;
   connectionStatus: string;
   preferredCodec: string;
   banInfo: { expiry: number } | null;
+  passwordPrompt: PasswordPrompt | null;
+  clearPasswordPrompt: () => void;
   selfId: string | null;
   createRoom: (roomId: string, password?: string) => void;
   joinRoom: (roomId: string, password?: string) => void;
@@ -30,8 +38,10 @@ interface RoomDataContextType {
 
 interface RoomChatContextType {
   chatMessages: ChatMessage[];
-  sendMessage: (text: string, senderName: string) => void;
+  sendMessage: (text: string, senderName?: string) => void;
 }
+
+type SourcePickerState = { isOpen: boolean; sources: CaptureSources['sources'] };
 
 interface RoomMediaContextType {
   localStream: MediaStream | null;
@@ -40,8 +50,9 @@ interface RoomMediaContextType {
   setMicEnabled: (enabled: boolean) => void;
   startBroadcast: (res: number, fps: number) => Promise<void>;
   stopBroadcast: () => void;
-  setStreamingQuality: (bitrate: number, fps: number) => void;
-  sourcePicker: { isOpen: boolean; sources: any[]; onSelect: (id: string) => void; onClose: () => void };
+  /** Changes resolution/FPS of the live share and the encoder ceiling. */
+  setStreamingQuality: (resolution: number, fps: number) => void;
+  sourcePicker: SourcePickerState & { onSelect: (id: string) => void; onClose: () => void };
   isStartingBroadcast: boolean;
 }
 
@@ -55,157 +66,130 @@ const RoomChatContext = createContext<RoomChatContextType | undefined>(undefined
 const RoomMediaContext = createContext<RoomMediaContextType | undefined>(undefined);
 const RoomStatsContext = createContext<RoomStatsContextType | undefined>(undefined);
 
+/** Identifies a stream by its tracks, so a re-wrapped stream with the same tracks counts as unchanged. */
+const trackKey = (stream: MediaStream | null) =>
+  stream ? stream.getTracks().map((t) => t.id).sort().join() : '';
+
+const clearHash = () => {
+  if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search);
+};
+
 // ─── Provider ──────────────────────────────────────────────────────────────
 
 export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { socket, setInvitation } = useSignaling();
   const { notify } = useNotification();
 
-  // 1. Data State
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [connectionStatus, setConnectionStatus] = useState('disconnected');
   const [preferredCodec, setPreferredCodec] = useState('auto');
   const [banInfo, setBanInfo] = useState<{ expiry: number } | null>(null);
-
-  // 2. Chat State (strictly bounded to max 200 messages to prevent unbounded memory growth)
+  const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-
-  // 3. Media State
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map());
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
-
-  // 4. Source Picker State
-  const [sourcePicker, setSourcePicker] = useState<{ isOpen: boolean; sources: any[] }>({ isOpen: false, sources: [] });
+  const [sourcePicker, setSourcePicker] = useState<SourcePickerState>({ isOpen: false, sources: [] });
   const [isStartingBroadcast, setIsStartingBroadcast] = useState(false);
   const isStartingBroadcastRef = useRef(false);
+  const qualityRef = useRef({ resolution: 720, fps: 30 });
 
-  // ── Local media hook ────────────────────────────────────────────────────
   const {
     localStream,
     micStream,
     micEnabled,
     setMicEnabled,
-    setLocalStream,
+    releaseMic,
+    adoptScreenStream,
     startScreenCapture,
     stopScreenCapture,
+    applyCaptureQuality,
   } = useLocalMedia({
     onStopBroadcast: useCallback(() => {
       socket?.emit('broadcast-state', false);
     }, [socket]),
   });
 
-  // Stable ref to roomState for real-time track updates without callback invalidation
-  const roomStateRef = useRef<RoomState | null>(roomState);
-  useEffect(() => {
-    roomStateRef.current = roomState;
-  }, [roomState]);
-
-  // ── Stable callbacks for networking ─────────────────────────────────────
   const handleRemoteStream = useCallback((peerId: string, stream: MediaStream) => {
-    // Clone incoming tracks into a fresh MediaStream instance so React state detects reference change
-    const freshStream = new MediaStream(stream.getTracks());
-    setRemoteStreams((prev) => {
-      const next = new Map(prev);
-      next.set(peerId, freshStream);
-      return next;
-    });
-
-    // If this stream belongs to the broadcaster or has video tracks, update remoteStream directly
-    const hasVideo = freshStream.getVideoTracks().length > 0;
-    const isBroadcaster = roomStateRef.current?.broadcasterId === peerId ||
-      (roomStateRef.current?.isBroadcasting && roomStateRef.current?.hostId === peerId);
-    if (hasVideo || isBroadcaster) {
-      setRemoteStream(freshStream);
-    }
+    // New MediaStream object so React sees the change (tracks are shared, not copied).
+    setRemoteStreams((prev) => new Map(prev).set(peerId, new MediaStream(stream.getTracks())));
   }, []);
 
-  const handleConnectionStatus = useCallback((status: string) => {
-    setConnectionStatus(status);
-  }, []);
-
-  const { syncMesh, broadcastVideo, getPeerConnection, setStreamingParameters } = useMeshNetwork({
+  const { broadcastVideo, getPeerConnection, setStreamingParameters } = useMeshNetwork({
     socket,
     roomState,
     preferredCodec,
     micStream,
     localStream,
     onRemoteStream: handleRemoteStream,
-    onConnectionStatus: handleConnectionStatus,
+    onConnectionStatus: setConnectionStatus,
   });
+
+  /** Everything that must happen when this client is no longer in a room. */
+  const resetRoom = useCallback(() => {
+    stopScreenCapture();
+    releaseMic();
+    setRoomState(null);
+    setChatMessages([]);
+    setRemoteStreams(new Map());
+    setConnectionStatus('disconnected');
+    setSourcePicker({ isOpen: false, sources: [] });
+    audioEngine.reset();
+    statsStore.reset();
+  }, [stopScreenCapture, releaseMic]);
 
   // ── Signaling event listeners ───────────────────────────────────────────
   useEffect(() => {
     if (!socket) return;
 
     const onRoomJoined = ({ roomState: rs, isHost }: { roomState: RoomState; isHost: boolean }) => {
-      console.log('[RoomContext] Room joined successfully:', rs.id);
-      const message = isHost ? `Room created: ${rs.id}` : `Joined room: ${rs.id}`;
-      notify(message, 'success');
-      setRoomState(rs);
+      setRoomState((prev) => {
+        if (prev?.id !== rs.id) notify(isHost ? `Room created: ${rs.id}` : `Joined room: ${rs.id}`, 'success');
+        return rs;
+      });
+      setPasswordPrompt(null);
+      setBanInfo(null);
       setInvitation(null);
     };
-
-    const onRoomUpdate = (state: RoomState) => {
-      setRoomState(state);
-      if (state.broadcasterId && state.isBroadcasting) {
-        setRemoteStreams((currentMap) => {
-          const bStream = currentMap.get(state.broadcasterId!);
-          if (bStream && bStream.getVideoTracks().length > 0) {
-            setRemoteStream(bStream);
-          }
-          return currentMap;
-        });
-      }
+    const onRoomUpdate = (state: RoomState) => setRoomState(state);
+    const onRoomClosed = ({ reason }: { reason?: string } = {}) => {
+      notify(reason === 'host-disconnected'
+        ? 'The host lost their connection, so the room was closed.'
+        : 'Room has been closed by the host.', 'warning');
+      resetRoom();
+      clearHash();
     };
-
-    const onRoomClosed = () => {
-      notify('Room has been closed by the host.', 'warning');
-      setRoomState(null);
-      setRemoteStream(null);
-      setRemoteStreams(new Map());
-      setConnectionStatus('disconnected');
-      audioEngine.reset();
-      statsStore.reset();
-    };
-
     const onKicked = () => {
-      notify('You have been kicked from the room.', 'error');
-      setRoomState(null);
-      setRemoteStream(null);
-      setRemoteStreams(new Map());
-      setConnectionStatus('disconnected');
-      audioEngine.reset();
-      statsStore.reset();
+      notify('You have been removed from the room.', 'error');
+      resetRoom();
+      clearHash();
     };
-
     const onBanned = ({ expiry }: { expiry: number }) => {
       notify('You have been banned from this room.', 'error');
       setBanInfo({ expiry });
-      setRoomState(null);
-      setRemoteStream(null);
-      setRemoteStreams(new Map());
-      setConnectionStatus('disconnected');
-      audioEngine.reset();
-      statsStore.reset();
+      resetRoom();
+      clearHash();
     };
-
+    const onPasswordRequired = ({ roomId, wrong }: { roomId: string; wrong: boolean }) => {
+      setPasswordPrompt((prev) => ({ roomId, wrong, attempt: (prev?.attempt ?? 0) + 1 }));
+    };
     const onChatMessage = (data: ChatMessage) => {
       setChatMessages((prev) => [...prev.slice(-199), { ...data, isSelf: data.fromId === socket.id }]);
     };
-
     const onChatHistory = (history: ChatMessage[]) => {
       setChatMessages(history.slice(-200).map((msg) => ({ ...msg, isSelf: msg.fromId === socket.id })));
     };
-
+    // A host mute switches the mic off. Lifting it only allows the mic again;
+    // it never switches it back on behind the user's back.
     const onHostMuted = ({ muted }: { muted: boolean }) => {
-      setMicEnabled(!muted);
+      if (muted) {
+        setMicEnabled(false);
+        notify('The host muted your microphone.', 'warning');
+      } else {
+        notify('The host allowed your microphone again.', 'info');
+      }
     };
-
     const onError = ({ message }: { message: string }) => {
       notify(message, 'error');
-      if (message === 'Room not found') {
-        window.location.hash = '';
-      }
+      if (message === 'Room not found') clearHash();
     };
 
     socket.on('room-joined', onRoomJoined);
@@ -213,6 +197,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     socket.on('room-closed', onRoomClosed);
     socket.on('kicked', onKicked);
     socket.on('banned', onBanned);
+    socket.on('password-required', onPasswordRequired);
     socket.on('chat-message', onChatMessage);
     socket.on('chat-history', onChatHistory);
     socket.on('host-muted', onHostMuted);
@@ -224,58 +209,45 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       socket.off('room-closed', onRoomClosed);
       socket.off('kicked', onKicked);
       socket.off('banned', onBanned);
+      socket.off('password-required', onPasswordRequired);
       socket.off('chat-message', onChatMessage);
       socket.off('chat-history', onChatHistory);
       socket.off('host-muted', onHostMuted);
       socket.off('error', onError);
     };
-  }, [socket, setInvitation, setMicEnabled, notify]);
+  }, [socket, setInvitation, setMicEnabled, notify, resetRoom]);
 
-  // ── Sync mesh and enforce settings ─────────────────────────────────────
+  // Host turned viewer mics off: follow it.
+  const selfId = socket?.id ?? null;
+  const isHost = !!roomState && selfId === roomState.hostId;
   useEffect(() => {
-    syncMesh();
-  }, [roomState?.participants, syncMesh]);
-
-  useEffect(() => {
-    if (roomState && !roomState.settings.allowMic && socket?.id !== roomState.hostId) {
-      if (micEnabled) setMicEnabled(false);
+    if (roomState && !roomState.settings.allowMic && !isHost && micEnabled) {
+      setMicEnabled(false);
+      socket?.emit('toggle-mic', false);
     }
-  }, [roomState?.settings.allowMic, socket?.id, micEnabled, setMicEnabled]);
+  }, [roomState, isHost, micEnabled, setMicEnabled, socket]);
 
-  useEffect(() => {
-    const broadcasterId = roomState?.broadcasterId || (roomState?.isBroadcasting ? roomState?.hostId : null);
-    if (!broadcasterId) {
-      setRemoteStream(null);
-      return;
-    }
-    const stream = remoteStreams.get(broadcasterId);
-    setRemoteStream(stream ? new MediaStream(stream.getTracks()) : null);
-  }, [roomState?.broadcasterId, roomState?.isBroadcasting, roomState?.hostId, remoteStreams]);
+  // Pick the broadcaster's stream for the video player. Only replace it when
+  // its tracks actually changed, so the player never restarts for nothing.
+  const broadcasterId = roomState?.isBroadcasting ? (roomState.broadcasterId || roomState.hostId) : null;
+  const candidateStream = broadcasterId ? remoteStreams.get(broadcasterId) ?? null : null;
+  const candidateKey = trackKey(candidateStream);
+  // Keyed on the track ids on purpose: a new MediaStream object with the same tracks must not count as a change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const remoteStream = useMemo(() => candidateStream, [candidateKey]);
 
-  // ── Audio Engine Management (Singleton Lifecycle) ──────────────────────
+  // Voice from everyone except the broadcaster's own video stream goes through the audio engine.
   useEffect(() => {
-    const broadcasterId = roomState?.broadcasterId;
     const activePeerIds = new Set<string>();
-
     remoteStreams.forEach((stream, peerId) => {
-      // If the peer is the active broadcaster AND the stream has video, the video player plays it.
-      // Otherwise, the audio engine plays the peer's mic audio unhindered.
-      const hasVideo = stream.getVideoTracks().length > 0;
-      if (peerId === broadcasterId && hasVideo) return;
+      if (peerId === broadcasterId && stream.getVideoTracks().length > 0) return;
       activePeerIds.add(peerId);
       audioEngine.attachPeerStream(peerId, stream);
     });
-
     audioEngine.pruneInactivePeers(activePeerIds);
+  }, [remoteStreams, broadcasterId]);
 
-    return () => {
-      if (!roomState) {
-        audioEngine.reset();
-      }
-    };
-  }, [remoteStreams, roomState]);
-
-  // ── Action Callbacks ────────────────────────────────────────────────────
+  // ── Actions ─────────────────────────────────────────────────────────────
   const createRoom = useCallback((roomId: string, password?: string) => {
     socket?.emit('create-room', { roomId, password });
   }, [socket]);
@@ -286,119 +258,84 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const leaveRoom = useCallback(() => {
     socket?.emit('leave-room');
-    setRoomState(null);
-    setChatMessages([]);
-    setRemoteStream(null);
-    setRemoteStreams(new Map());
-    setConnectionStatus('disconnected');
-    audioEngine.reset();
-    statsStore.reset();
-  }, [socket]);
+    resetRoom();
+    clearHash();
+  }, [socket, resetRoom]);
+
+  const clearPasswordPrompt = useCallback(() => setPasswordPrompt(null), []);
 
   const stopBroadcast = useCallback(() => {
     stopScreenCapture();
     socket?.emit('broadcast-state', false);
   }, [stopScreenCapture, socket]);
 
-  const startBroadcast = useCallback(async (res: number, fps: number) => {
-    if (isStartingBroadcastRef.current) {
-      console.warn('[RoomContext] Broadcast initiation already active, ignoring concurrent call');
-      return;
-    }
+  const goLive = useCallback((stream: MediaStream) => {
+    const { resolution, fps } = qualityRef.current;
+    socket?.emit('broadcast-state', true);
+    setStreamingParameters(bitrateFor(resolution, fps), fps);
+    stream.getTracks().forEach((track) => broadcastVideo(track, stream));
+  }, [socket, setStreamingParameters, broadcastVideo]);
+
+  const startBroadcast = useCallback(async (resolution: number, fps: number) => {
+    if (isStartingBroadcastRef.current) return;
     isStartingBroadcastRef.current = true;
     setIsStartingBroadcast(true);
-
+    qualityRef.current = { resolution, fps };
     try {
-      const result = await startScreenCapture(res, fps);
+      const result = await startScreenCapture(resolution, fps);
       if (!result) return;
-
       if ('sources' in result) {
         setSourcePicker({ isOpen: true, sources: result.sources });
         return;
       }
-
-      const stream = result;
-      socket?.emit('broadcast-state', true);
-
-      // Apply high-performance LAN streaming parameters
-      const targetBitrate = fps >= 60 ? BITRATE_TIERS.ULTRA_60 : BITRATE_TIERS.HD_30;
-      setStreamingParameters(targetBitrate, fps);
-
-      const videoTrack = stream.getVideoTracks()[0];
-      if (videoTrack) await broadcastVideo(videoTrack, stream);
-      stream.getAudioTracks().forEach((track) => broadcastVideo(track, stream));
-    } catch (err) {
-      console.error('[RoomContext] startBroadcast failed:', err);
+      goLive(result);
     } finally {
       isStartingBroadcastRef.current = false;
       setIsStartingBroadcast(false);
     }
-  }, [startScreenCapture, socket, broadcastVideo, setStreamingParameters]);
+  }, [startScreenCapture, goLive]);
 
+  // Electron: the user picked a source in our picker.
   const handleSourceSelect = useCallback(async (sourceId: string) => {
-    const electron = (window as any).electron;
-    if (electron?.selectSource) {
-      if (isStartingBroadcastRef.current) return;
-      isStartingBroadcastRef.current = true;
-      setIsStartingBroadcast(true);
-
+    const electron = getElectron();
+    if (!electron?.selectSource || isStartingBroadcastRef.current) return;
+    isStartingBroadcastRef.current = true;
+    setIsStartingBroadcast(true);
+    setSourcePicker({ isOpen: false, sources: [] });
+    const { resolution, fps } = qualityRef.current;
+    const video = { height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } };
+    try {
+      electron.selectSource(sourceId);
+      let stream: MediaStream;
       try {
-        electron.selectSource(sourceId);
-        setSourcePicker({ isOpen: false, sources: [] });
-
-        let stream: MediaStream | null = null;
-        try {
-          stream = await navigator.mediaDevices.getDisplayMedia({
-            video: true,
-            audio: true,
-          });
-        } catch (err: any) {
-          if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
-            console.log('[RoomContext] Screen selection cancelled');
-            return;
-          }
-          // Retry video-only if audio capture fails (e.g. window sharing without loopback)
-          try {
-            stream = await navigator.mediaDevices.getDisplayMedia({
-              video: true,
-              audio: false,
-            });
-          } catch (err2: any) {
-            if (err2.name === 'NotAllowedError' || err2.name === 'AbortError') return;
-            console.error('[RoomContext] getDisplayMedia fallback error:', err2);
-            return;
-          }
-        }
-
-        if (!stream) return;
-
-        setLocalStream(stream);
-        socket?.emit('broadcast-state', true);
-        setStreamingParameters(BITRATE_TIERS.ULTRA_60, 60);
-
-        const videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack) {
-          videoTrack.onended = () => {
-            stopBroadcast();
-          };
-          await broadcastVideo(videoTrack, stream);
-        }
-        stream.getAudioTracks().forEach((track) => broadcastVideo(track, stream));
+        stream = await navigator.mediaDevices.getDisplayMedia({ video, audio: true });
       } catch (err) {
-        console.error('[RoomContext] handleSourceSelect error:', err);
-      } finally {
-        isStartingBroadcastRef.current = false;
-        setIsStartingBroadcast(false);
+        const name = (err as DOMException)?.name;
+        if (name === 'NotAllowedError' || name === 'AbortError') return;
+        // Window capture has no loopback audio: retry with video only.
+        electron.selectSource(sourceId);
+        stream = await navigator.mediaDevices.getDisplayMedia({ video, audio: false });
       }
+      adoptScreenStream(stream);
+      goLive(stream);
+    } catch (err) {
+      console.error('[RoomContext] Screen capture failed:', err);
+      notify('Could not start screen sharing.', 'error');
+    } finally {
+      isStartingBroadcastRef.current = false;
+      setIsStartingBroadcast(false);
     }
-  }, [socket, broadcastVideo, setLocalStream, setStreamingParameters, stopBroadcast]);
+  }, [adoptScreenStream, goLive, notify]);
 
-  const setStreamingQuality = useCallback((bitrate: number, fps: number) => {
-    setStreamingParameters(bitrate, fps);
-  }, [setStreamingParameters]);
+  const setStreamingQuality = useCallback((resolution: number, fps: number) => {
+    qualityRef.current = { resolution, fps };
+    applyCaptureQuality(resolution, fps);
+    setStreamingParameters(bitrateFor(resolution, fps), fps);
+  }, [applyCaptureQuality, setStreamingParameters]);
 
-  const sendMessage = useCallback((text: string, senderName: string) => {
-    socket?.emit('chat-message', { from: senderName, text });
+  // The server uses the session's own name as the sender.
+  const sendMessage = useCallback((text: string) => {
+    socket?.emit('chat-message', { text });
   }, [socket]);
 
   const updateRoomSettings = useCallback((settings: Partial<RoomState['settings']>) => {
@@ -410,26 +347,35 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const muteUser = useCallback((targetId: string, muted: boolean) => socket?.emit('mute-user', { targetId, muted }), [socket]);
   const inviteUser = useCallback((targetId: string) => socket?.emit('invite-user', targetId), [socket]);
 
-  const handleToggleMic = useCallback((enabled: boolean) => {
-    setMicEnabled(enabled);
-    socket?.emit('toggle-mic', enabled);
-  }, [setMicEnabled, socket]);
+  const handleToggleMic = useCallback(async (enabled: boolean) => {
+    if (enabled && roomState && !isHost && !roomState.settings.allowMic) {
+      notify('The host has turned off viewer microphones.', 'info');
+      return;
+    }
+    const result = await setMicEnabled(enabled);
+    if (enabled && !result) {
+      notify(window.isSecureContext
+        ? 'No microphone available, or access was blocked.'
+        : 'Microphones need a secure (https) page. Open the https address instead.', 'error');
+    }
+    socket?.emit('toggle-mic', result);
+  }, [setMicEnabled, socket, notify, roomState, isHost]);
 
-  // ── Decoupled Stats Polling (Runs in background without triggering RoomProvider renders) ──
-  const isHost = socket?.id === roomState?.hostId;
+  // Stats: viewers measure the broadcaster; the host measures the first online viewer.
   const targetPeerId = isHost
-    ? (roomState?.participants.find((p) => p.id !== socket?.id)?.id ?? null)
-    : (roomState?.broadcasterId || roomState?.hostId || null);
-
+    ? (roomState?.participants.find((p) => p.id !== selfId && p.status === 'online')?.id ?? null)
+    : broadcasterId;
   useStatsPolling(getPeerConnection, targetPeerId, isHost, !!roomState);
 
-  // ── Context Value Memoization ───────────────────────────────────────────
+  // ── Context values ──────────────────────────────────────────────────────
   const dataValue = useMemo(() => ({
     roomState,
     connectionStatus,
     preferredCodec,
     banInfo,
-    selfId: socket?.id ?? null,
+    passwordPrompt,
+    clearPasswordPrompt,
+    selfId,
     createRoom,
     joinRoom,
     leaveRoom,
@@ -440,24 +386,13 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     inviteUser,
     setPreferredCodec,
   }), [
-    roomState,
-    connectionStatus,
-    preferredCodec,
-    banInfo,
-    socket?.id,
-    createRoom,
-    joinRoom,
-    leaveRoom,
-    updateRoomSettings,
-    kickUser,
-    banUser,
-    muteUser,
-    inviteUser,
-    setPreferredCodec,
+    roomState, connectionStatus, preferredCodec, banInfo, passwordPrompt, clearPasswordPrompt, selfId,
+    createRoom, joinRoom, leaveRoom, updateRoomSettings, kickUser, banUser, muteUser, inviteUser,
   ]);
 
   const chatValue = useMemo(() => ({ chatMessages, sendMessage }), [chatMessages, sendMessage]);
 
+  const closeSourcePicker = useCallback(() => setSourcePicker({ isOpen: false, sources: [] }), []);
   const mediaValue = useMemo(() => ({
     localStream,
     remoteStream,
@@ -466,23 +401,11 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startBroadcast,
     stopBroadcast,
     setStreamingQuality,
-    sourcePicker: {
-      ...sourcePicker,
-      onSelect: handleSourceSelect,
-      onClose: () => setSourcePicker({ isOpen: false, sources: [] }),
-    },
+    sourcePicker: { ...sourcePicker, onSelect: handleSourceSelect, onClose: closeSourcePicker },
     isStartingBroadcast,
   }), [
-    localStream,
-    remoteStream,
-    micEnabled,
-    handleToggleMic,
-    startBroadcast,
-    stopBroadcast,
-    setStreamingQuality,
-    sourcePicker,
-    handleSourceSelect,
-    isStartingBroadcast,
+    localStream, remoteStream, micEnabled, handleToggleMic, startBroadcast, stopBroadcast,
+    setStreamingQuality, sourcePicker, handleSourceSelect, closeSourcePicker, isStartingBroadcast,
   ]);
 
   return (
@@ -498,21 +421,14 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
-/**
- * Isolated container for stats context — keeps 1Hz stats updates isolated so
- * RoomDataContext, RoomChatContext, and RoomMediaContext consumers never re-render!
- */
+/** Keeps the 1 Hz stats updates away from every other context consumer. */
 const RoomStatsContextContainer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { stats, history } = useStreamStats();
   const value = useMemo(() => ({ stats, statsHistory: history }), [stats, history]);
-
-  return (
-    <RoomStatsContext.Provider value={value}>
-      {children}
-    </RoomStatsContext.Provider>
-  );
+  return <RoomStatsContext.Provider value={value}>{children}</RoomStatsContext.Provider>;
 };
 
+/* eslint-disable react-refresh/only-export-components */
 export const useRoomData = () => {
   const context = useContext(RoomDataContext);
   if (!context) throw new Error('useRoomData must be used within a RoomProvider');
@@ -537,14 +453,4 @@ export const useRoomStats = () => {
   return context;
 };
 
-export const useRoom = () => {
-  const data = useRoomData();
-  const chat = useRoomChat();
-  const media = useRoomMedia();
-
-  return {
-    ...data,
-    ...chat,
-    ...media,
-  };
-};
+export const useRoom = () => ({ ...useRoomData(), ...useRoomChat(), ...useRoomMedia() });
