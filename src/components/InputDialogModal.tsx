@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface InputDialogModalProps {
   isOpen: boolean;
@@ -26,6 +27,8 @@ export function InputDialogModal({
 }: InputDialogModalProps) {
   const [val, setVal] = useState(defaultValue);
 
+  useEscapeKey(onClose, isOpen);
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -41,7 +44,7 @@ export function InputDialogModal({
       <div className="modal-content" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{title}</h3>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>

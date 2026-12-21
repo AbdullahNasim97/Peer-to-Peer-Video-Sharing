@@ -1,10 +1,11 @@
 import React, { useState, type ReactNode } from 'react';
-import { MessageSquare, Users } from 'lucide-react';
+import { MessageSquare, Users, Copy, Check } from 'lucide-react';
 import { VideoPlayer } from './VideoPlayer';
 import { ViewerList } from './ViewerList';
 import { StreamSidebar } from './StreamSidebar';
 import { useRoomData, useRoomChat } from '../context/RoomContext';
 import { useSignaling } from '../context/SignalingContext';
+import { useNotification } from '../context/NotificationContext';
 
 interface RoomLayoutProps {
   userName: string;
@@ -42,6 +43,7 @@ export function RoomLayout({
   onToggleAudioMute,
 }: RoomLayoutProps) {
   const [mobileTab, setMobileTab] = useState<'chat' | 'viewers'>('chat');
+  const [copied, setCopied] = useState(false);
 
   // Consumes only data and chat contexts — isolated from 1Hz stats re-render storms
   const {
@@ -55,8 +57,34 @@ export function RoomLayout({
 
   const { chatMessages, sendMessage } = useRoomChat();
   const { lobbyState } = useSignaling();
+  const { notify } = useNotification();
 
   if (!roomState) return null;
+
+  const copyRoomName = async () => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(roomState.id);
+      ok = true;
+    } catch {
+      // navigator.clipboard is missing on plain-HTTP LAN addresses; fall back to execCommand
+      const ta = document.createElement('textarea');
+      ta.value = roomState.id;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      ta.remove();
+    }
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } else {
+      notify('Could not copy. The room name is shown in the bar.', 'warning');
+    }
+  };
 
   return (
     <div className="host-dashboard with-sidebar">
@@ -79,14 +107,21 @@ export function RoomLayout({
         />
 
         <div className="bottom-controls">
-          <div className="action-buttons" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div className="action-buttons">
             {actions}
           </div>
 
-          <div className="room-info" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>Room</span>
-            <span className="badge" style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>{roomState.id}</span>
-          </div>
+          <button
+            type="button"
+            className={`room-info ${copied ? 'is-copied' : ''}`}
+            onClick={copyRoomName}
+            title="Copy room name"
+            aria-label={copied ? 'Room name copied' : `Copy room name ${roomState.id}`}
+          >
+            <span className="room-info-label">Room</span>
+            <span className="room-info-name">{roomState.id}</span>
+            {copied ? <Check size={13} className="room-info-icon" /> : <Copy size={13} className="room-info-icon" />}
+          </button>
         </div>
 
         {adminPanel}
@@ -99,14 +134,14 @@ export function RoomLayout({
           onClick={() => setMobileTab('chat')}
         >
           <MessageSquare size={14} />
-          <span>Chat ({chatMessages.length})</span>
+          <span>Chat{chatMessages.length > 0 ? ` (${chatMessages.length})` : ''}</span>
         </button>
         <button
           className={`mobile-tab-btn ${mobileTab === 'viewers' ? 'active' : ''}`}
           onClick={() => setMobileTab('viewers')}
         >
           <Users size={14} />
-          <span>Viewers ({roomState.participants.length})</span>
+          <span>People ({roomState.participants.length})</span>
         </button>
       </div>
 

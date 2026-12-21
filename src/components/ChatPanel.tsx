@@ -14,6 +14,8 @@ interface ChatPanelProps {
   onSend: (text: string) => void;
   senderName: string;
   allowLinks?: boolean;
+  /** Label for the panel header; pass null to hide the header (e.g. inside a titled drawer). */
+  heading?: string | null;
 }
 
 function LinkPreview({ url }: { url: string }) {
@@ -35,7 +37,7 @@ function LinkPreview({ url }: { url: string }) {
   }
 }
 
-export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: ChatPanelProps) {
+export function ChatPanel({ messages, onSend, allowLinks = true, heading = 'Room Chat' }: ChatPanelProps) {
   const [input, setInput] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -103,15 +105,17 @@ export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: C
 
   return (
     <div className="chat-panel">
-      <div className="chat-header">
-        <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', fontWeight: 600 }}>
-          {senderName === 'Lobby' ? 'Network Lobby Chat' : 'Room Chat'}
-        </span>
-      </div>
+      {heading && (
+        <div className="chat-header">
+          <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', fontWeight: 600 }}>
+            {heading}
+          </span>
+        </div>
+      )}
 
       <div className="chat-messages" ref={listRef}>
         {messages.length === 0 && (
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', textAlign: 'center', marginTop: '2rem', fontStyle: 'italic' }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', textAlign: 'center', marginTop: '2rem' }}>
             No messages yet. Say hi!
           </p>
         )}
@@ -134,8 +138,9 @@ export function ChatPanel({ messages, onSend, senderName, allowLinks = true }: C
           onKeyDown={handleKeyDown}
           placeholder="Type a message…"
           className="chat-input"
+          aria-label="Message"
         />
-        <button className="btn btn-primary chat-send-btn" onClick={handleSend} disabled={!input.trim()}>
+        <button className="btn btn-primary chat-send-btn" onClick={handleSend} disabled={!input.trim()} aria-label="Send message">
           <Send size={14} />
         </button>
       </div>

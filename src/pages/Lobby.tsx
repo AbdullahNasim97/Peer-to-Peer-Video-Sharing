@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
 import { useNotification } from '../context/NotificationContext';
+import { useSignaling } from '../context/SignalingContext';
 import { QRCodeModal } from '../components/QRCodeModal';
 
 interface LobbyRoom {
@@ -25,6 +26,7 @@ interface LobbyProps {
 export function Lobby({ rooms }: LobbyProps) {
   const { createRoom, joinRoom } = useRoom();
   const { notify } = useNotification();
+  const { isConnected } = useSignaling();
   
   const [newRoomId, setNewRoomId] = useState('');
   const [newRoomPass, setNewRoomPass] = useState('');
@@ -73,10 +75,12 @@ export function Lobby({ rooms }: LobbyProps) {
                     id="host-room-name"
                     type="text"
                     className="clean-input"
-                    placeholder="e.g. Design Sync (or leave blank to auto-generate)"
+                    placeholder="e.g. Design Sync"
                     value={newRoomId}
                     onChange={(e) => setNewRoomId(e.target.value)}
+                    aria-describedby="host-room-hint"
                   />
+                  <span id="host-room-hint" className="form-hint">Leave blank for a random name.</span>
                 </div>
 
                 <div className="form-group">
@@ -135,14 +139,16 @@ export function Lobby({ rooms }: LobbyProps) {
                 <input
                   type="text"
                   className="clean-input"
-                  placeholder="Room name..."
+                  placeholder="Room name"
+                  aria-label="Room name"
                   value={joinRoomId}
                   onChange={(e) => setJoinRoomId(e.target.value)}
                 />
                 <input
                   type="password"
                   className="clean-input pass-input"
-                  placeholder="Pass"
+                  placeholder="Password"
+                  aria-label="Room password (optional)"
                   value={joinRoomPass}
                   onChange={(e) => setJoinRoomPass(e.target.value)}
                 />
@@ -172,19 +178,39 @@ export function Lobby({ rooms }: LobbyProps) {
               </div>
 
               <div className="clean-room-list">
-                {rooms.length === 0 ? (
+                {!isConnected ? (
+                  <>
+                    <div className="skeleton-card" aria-hidden="true" />
+                    <div className="skeleton-card" aria-hidden="true" style={{ opacity: 0.7 }} />
+                    <div className="skeleton-card" aria-hidden="true" style={{ opacity: 0.4 }} />
+                    <span className="sr-only" role="status">Connecting to the signaling server…</span>
+                  </>
+                ) : rooms.length === 0 ? (
                   <div className="clean-empty-state">
                     <div className="empty-icon-circle">
-                      <MonitorPlay size={24} />
+                      <MonitorPlay size={22} />
                     </div>
-                    <p className="empty-title">No active broadcast sessions found</p>
+                    <p className="empty-title">No broadcasts on your network yet</p>
                     <p className="empty-desc">
-                      Start a broadcast using the form on the left, or wait for another peer to begin streaming.
+                      New rooms appear here automatically. Nothing to refresh.
                     </p>
+                    <ol className="empty-steps">
+                      <li><span className="step-num">1</span><span>Someone on the same Wi-Fi starts a broadcast</span></li>
+                      <li><span className="step-num">2</span><span>It shows up in this list within a second</span></li>
+                      <li><span className="step-num">3</span><span>Press Connect to watch and chat</span></li>
+                    </ol>
+                    <span className="empty-listening">
+                      <span className="listening-dot" />
+                      Listening for broadcasts
+                    </span>
                   </div>
                 ) : (
-                  rooms.map((room) => (
-                    <div key={room.id} className="clean-room-card">
+                  rooms.map((room, i) => (
+                    <div
+                      key={room.id}
+                      className={`clean-room-card ${room.isBroadcasting ? 'is-live' : ''}`}
+                      style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }}
+                    >
                       <div className="room-card-info">
                         <div className="room-card-title-row">
                           <h4 className="room-card-name">{room.id}</h4>
@@ -199,7 +225,7 @@ export function Lobby({ rooms }: LobbyProps) {
                         </div>
                         <div className="room-card-meta">
                           <Users size={12} />
-                          <span>{room.participantsCount} {room.participantsCount === 1 ? 'viewer' : 'viewers'}</span>
+                          <span>{room.participantsCount} {room.participantsCount === 1 ? 'person' : 'people'}</span>
                         </div>
                       </div>
 
@@ -236,8 +262,8 @@ export function Lobby({ rooms }: LobbyProps) {
         {/* Clean, Honest Bottom Status Bar */}
         <footer className="clean-footer-bar">
           <div className="footer-left">
-            <span className="status-dot green" />
-            <span className="footer-text">Local Signaling Online</span>
+            <span className={`status-dot ${isConnected ? 'green' : 'red'}`} />
+            <span className="footer-text">{isConnected ? 'Signaling server online' : 'Signaling server offline, reconnecting…'}</span>
             <span className="footer-sep">•</span>
             <span className="footer-muted">Direct Peer-to-Peer Mesh</span>
           </div>

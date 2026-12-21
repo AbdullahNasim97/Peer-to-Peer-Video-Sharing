@@ -1,5 +1,6 @@
 import { Settings, X, Mic, Link as LinkIcon } from 'lucide-react';
 import type { RoomSettings } from '../types';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface RoomSettingsModalProps {
   isOpen: boolean;
@@ -9,6 +10,8 @@ interface RoomSettingsModalProps {
 }
 
 export function RoomSettingsModal({ isOpen, onClose, settings, onUpdate }: RoomSettingsModalProps) {
+  useEscapeKey(onClose, isOpen);
+
   if (!isOpen) return null;
 
   const toggleMic = () => onUpdate({ allowMic: !settings.allowMic });
@@ -21,7 +24,7 @@ export function RoomSettingsModal({ isOpen, onClose, settings, onUpdate }: RoomS
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.15rem' }}>
             <Settings size={18} color="var(--brand-light)" /> Host Controls
           </h2>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>

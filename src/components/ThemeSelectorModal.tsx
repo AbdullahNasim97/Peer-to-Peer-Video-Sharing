@@ -1,14 +1,62 @@
 import React from 'react';
 import { X, Check, Palette } from 'lucide-react';
 import { useTheme, type ThemeId } from '../context/ThemeContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface ThemeSelectorModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+interface ThemeColors {
+  bg: string;
+  surface: string;
+  primary: string;
+  accent: string;
+}
+
+/** Relative luminance check so preview "text" lines stay visible on light and dark themes. */
+function isLight(hex: string) {
+  const n = parseInt(hex.replace('#', '').slice(0, 6), 16);
+  if (Number.isNaN(n)) return false;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 160;
+}
+
+function ThemePreview({ colors }: { colors: ThemeColors }) {
+  const line = isLight(colors.bg) ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.16)';
+  const edge = isLight(colors.bg) ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.08)';
+  return (
+    <div className="theme-preview" aria-hidden="true" style={{ background: colors.bg, borderColor: edge }}>
+      <div className="tp-bar" style={{ background: colors.surface, borderColor: edge }}>
+        <span className="tp-dot" style={{ background: colors.primary }} />
+        <span className="tp-line" style={{ width: 28, background: line }} />
+        <span style={{ flex: 1 }} />
+        <span className="tp-line" style={{ width: 14, background: line }} />
+        <span className="tp-line" style={{ width: 14, background: line }} />
+      </div>
+      <div className="tp-body">
+        <div className="tp-panel" style={{ background: colors.surface, borderColor: edge }}>
+          <span className="tp-line" style={{ width: '70%', background: line }} />
+          <span className="tp-line" style={{ width: '45%', background: line }} />
+          <span className="tp-btn" style={{ background: colors.primary }} />
+        </div>
+        <div className="tp-panel tp-wide" style={{ background: colors.surface, borderColor: edge }}>
+          <span className="tp-line" style={{ width: '40%', background: line }} />
+          <span className="tp-card" style={{ borderColor: edge }}>
+            <span className="tp-dot" style={{ background: colors.accent }} />
+            <span className="tp-line" style={{ width: '50%', background: line }} />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, onClose }) => {
   const { theme, setTheme, availableThemes } = useTheme();
+
+  useEscapeKey(onClose, isOpen);
 
   if (!isOpen) return null;
 
@@ -59,6 +107,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
             onClick={onClose}
             style={{ width: '32px', height: '32px', borderRadius: '50%' }}
             title="Close"
+            aria-label="Close"
           >
             <X size={16} />
           </button>
@@ -81,6 +130,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
                 key={item.id}
                 type="button"
                 onClick={() => setTheme(item.id as ThemeId)}
+                aria-pressed={isSelected}
                 style={{
                   textAlign: 'left',
                   background: isSelected ? 'var(--bg-hover)' : 'var(--bg-surface)',
@@ -138,49 +188,8 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
                   {item.description}
                 </p>
 
-                {/* Color Swatch Bar */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: 'auto', paddingTop: '4px' }}>
-                  <div
-                    title="Background"
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '6px',
-                      backgroundColor: item.colors.bg,
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                    }}
-                  />
-                  <div
-                    title="Surface"
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '6px',
-                      backgroundColor: item.colors.surface,
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                    }}
-                  />
-                  <div
-                    title="Primary"
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '6px',
-                      backgroundColor: item.colors.primary,
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                    }}
-                  />
-                  <div
-                    title="Accent"
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '6px',
-                      backgroundColor: item.colors.accent,
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                    }}
-                  />
-                </div>
+                {/* Miniature preview of the app in this theme */}
+                <ThemePreview colors={item.colors} />
               </button>
             );
           })}

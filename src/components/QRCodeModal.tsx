@@ -2,6 +2,7 @@ import { useState, useEffect, Component, type ReactNode, type ComponentType } fr
 import QRCode from 'react-qr-code';
 import { X, Wifi, Copy, Check, AlertTriangle } from 'lucide-react';
 import { SIGNALING_SERVER } from '../lib/webrtcConfig';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface NetworkInfo {
   ips: string[];
@@ -94,6 +95,8 @@ export function QRCodeModal({ isOpen, onClose }: QRCodeModalProps) {
         setSelectedIp(fallbackHost);
       });
   }, [isOpen]);
+
+  useEscapeKey(onClose, isOpen);
 
   if (!isOpen) return null;
 

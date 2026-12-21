@@ -1,4 +1,5 @@
 import { Users, X, Circle } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface PeersPopupProps {
   isOpen: boolean;
@@ -8,6 +9,8 @@ interface PeersPopupProps {
 }
 
 export function PeersPopup({ isOpen, onClose, peers, selfId }: PeersPopupProps) {
+  useEscapeKey(onClose, isOpen);
+
   if (!isOpen) return null;
 
   return (
@@ -17,7 +20,7 @@ export function PeersPopup({ isOpen, onClose, peers, selfId }: PeersPopupProps) 
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.15rem' }}>
             <Users size={18} color="var(--brand-light)" /> Connected Peers
           </h2>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>

@@ -1,4 +1,5 @@
 import { X, Monitor, AppWindow } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface DesktopSource {
   id: string;
@@ -14,6 +15,8 @@ interface SourcePickerModalProps {
 }
 
 export function SourcePickerModal({ isOpen, onClose, sources, onSelect }: SourcePickerModalProps) {
+  useEscapeKey(onClose, isOpen);
+
   if (!isOpen) return null;
 
   return (
@@ -23,7 +26,7 @@ export function SourcePickerModal({ isOpen, onClose, sources, onSelect }: Source
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.15rem' }}>
             <Monitor size={18} color="var(--brand-light)" /> Select Screen or Window
           </h2>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>

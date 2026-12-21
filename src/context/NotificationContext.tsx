@@ -13,6 +13,8 @@ interface NotificationContextType {
   notify: (message: string, type?: NotificationType) => void;
 }
 
+const TOAST_DURATION: Record<NotificationType, number> = { success: 4000, info: 4000, warning: 5000, error: 6500 };
+
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -33,18 +35,23 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const id = Math.random().toString(36).substring(2, 9);
     setNotifications((prev) => [...prev, { id, type, message }]);
     
-    // Auto-remove after 4 seconds
+    // Errors stay longer so they can be read; the CSS countdown bar uses the same duration
     setTimeout(() => {
       setNotifications((prev) => prev.filter((n) => n.id !== id));
-    }, 4000);
+    }, TOAST_DURATION[type]);
   }, []);
 
   return (
     <NotificationContext.Provider value={{ notify }}>
       {children}
-      <div className="notification-container">
+      <div className="notification-container" role="region" aria-label="Notifications">
         {notifications.map((n) => (
-          <div key={n.id} className={`notification-toast ${n.type}`}>
+          <div
+            key={n.id}
+            className={`notification-toast ${n.type}`}
+            role={n.type === 'error' ? 'alert' : 'status'}
+            style={{ '--toast-duration': `${TOAST_DURATION[n.type]}ms` } as React.CSSProperties}
+          >
             <div className="icon">
               {n.type === 'success' && <CheckCircle size={18} />}
               {n.type === 'error' && <AlertCircle size={18} />}
@@ -52,9 +59,10 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
               {n.type === 'warning' && <Bell size={18} />}
             </div>
             <div className="message">{n.message}</div>
-            <button className="close-btn" onClick={() => setNotifications((prev) => prev.filter((nt) => nt.id !== n.id))}>
+            <button className="close-btn" aria-label="Dismiss notification" onClick={() => setNotifications((prev) => prev.filter((nt) => nt.id !== n.id))}>
               <X size={14} />
             </button>
+            <span className="toast-timer" aria-hidden="true" />
           </div>
         ))}
       </div>

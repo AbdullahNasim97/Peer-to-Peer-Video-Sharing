@@ -1,5 +1,6 @@
 import { X, MessageSquare } from 'lucide-react';
 import { ChatPanel } from './ChatPanel';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface LobbyDrawerProps {
   isOpen: boolean;
@@ -20,6 +21,8 @@ export function LobbyDrawer({
   senderName = 'Lobby',
   allowLinks = true,
 }: LobbyDrawerProps) {
+  useEscapeKey(onClose, isOpen);
+
   return (
     <>
       {/* Backdrop */}
@@ -29,7 +32,7 @@ export function LobbyDrawer({
       />
       
       {/* Side Drawer */}
-      <div className={`side-drawer ${isOpen ? 'open' : ''}`}>
+      <div className={`side-drawer ${isOpen ? 'open' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <MessageSquare size={18} color="var(--brand-light)" />
@@ -37,7 +40,7 @@ export function LobbyDrawer({
               {title}
             </h3>
           </div>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close chat">
             <X size={16} />
           </button>
         </div>
@@ -48,6 +51,7 @@ export function LobbyDrawer({
             onSend={onSend}
             senderName={senderName}
             allowLinks={allowLinks}
+            heading={null}
           />
         </div>
       </div>

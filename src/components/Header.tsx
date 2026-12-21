@@ -35,16 +35,16 @@ export function Header({
   return (
     <header className="header">
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        {isActive && (
-          <button className="btn btn-icon" title="Back" onClick={onBack} style={{ width: '32px', height: '32px' }}>
+        {onBack && (
+          <button className="btn btn-icon" title="Leave room" aria-label="Leave room" onClick={onBack} style={{ width: '32px', height: '32px' }}>
             <ArrowLeft size={16} />
           </button>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <img 
-            src="/logo.png" 
-            alt="Fluxcast" 
-            style={{ width: '24px', height: '24px', borderRadius: '5px', objectFit: 'cover' }} 
+          <img
+            src={`${import.meta.env.BASE_URL}logo.svg`}
+            alt=""
+            className="brand-logo"
           />
           <span className="brand-title" style={{ fontSize: '1rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
             Fluxcast
@@ -62,6 +62,7 @@ export function Header({
               className={`nav-btn ${isLobby ? 'active' : ''}`} 
               onClick={isLobby ? undefined : onBack}
               title="Browse Rooms"
+              aria-label="Rooms"
             >
               <Monitor size={15} />
               <span>Rooms</span>
@@ -71,6 +72,7 @@ export function Header({
               className={`nav-btn ${isPeersOpen ? 'active' : ''}`} 
               onClick={onTogglePeers}
               title="Connected LAN Peers"
+              aria-label="Peers"
             >
               <Users size={15} />
               <span>Peers</span>
@@ -80,17 +82,19 @@ export function Header({
               className={`nav-btn ${isChatOpen ? 'active' : ''}`} 
               onClick={onToggleChat}
               title="Network Chat"
+              aria-label="Chat"
             >
               <MessageSquare size={15} />
               <span>Chat</span>
             </button>
 
-            <div style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 4px' }} />
+            <div className="nav-divider" />
 
             <button 
               className="nav-btn" 
               onClick={onShowHelp}
               title="Setup Guide & Tips"
+              aria-label="Help"
             >
               <HelpCircle size={15} />
               <span>Help</span>
@@ -100,6 +104,7 @@ export function Header({
               className="nav-btn" 
               onClick={onShowFeatures}
               title="Features"
+              aria-label="Features"
             >
               <Zap size={15} />
               <span>Features</span>
@@ -109,26 +114,22 @@ export function Header({
               className="nav-btn" 
               onClick={onOpenTheme}
               title="Change Visual Theme"
+            aria-label="Theme"
             >
               <Palette size={15} />
               <span>Theme</span>
             </button>
 
             {userName && (
-              <button 
-                className="btn" 
+              <button
+                className="user-chip"
                 onClick={onEditName}
-                title="Click to rename yourself"
-                style={{ 
-                  padding: '5px 10px', 
-                  fontSize: '0.8rem', 
-                  background: 'var(--bg-elevated)', 
-                  borderColor: 'var(--border-default)',
-                  gap: '6px'
-                }}
+                title={`${userName}: click to rename yourself`}
+                aria-label={`Rename yourself (currently ${userName})`}
               >
-                <span>{userName}</span>
-                <Edit2 size={11} color="var(--text-muted)" />
+                <span className="user-avatar" aria-hidden="true">{userName.trim().charAt(0).toUpperCase() || '?'}</span>
+                <span className="header-user-name">{userName}</span>
+                <Edit2 size={11} className="edit-icon" color="var(--text-muted)" />
               </button>
             )}
           </>
@@ -138,6 +139,7 @@ export function Header({
             className="nav-btn" 
             onClick={onOpenTheme}
             title="Change Visual Theme"
+            aria-label="Theme"
           >
             <Palette size={15} />
             <span>Theme</span>

@@ -79,7 +79,8 @@ export function ViewerRoom({ userName }: ViewerRoomProps) {
   const actions = (
     <>
       <button 
-        className={`btn ${!isMicAllowed ? 'btn-danger' : micEnabled ? 'btn-primary' : 'btn-danger'}`} 
+        className={`btn btn-toggle ${isMicAllowed && micEnabled ? 'is-on' : 'is-off'}`}
+        aria-pressed={isMicAllowed && micEnabled}
         onClick={() => {
           if (isMicAllowed) setMicEnabled(!micEnabled);
         }}

@@ -1,4 +1,5 @@
 import { X, Shield, Zap, Monitor, Users, Lock, Sliders } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface FeaturesModalProps {
   isOpen: boolean;
@@ -6,6 +7,8 @@ interface FeaturesModalProps {
 }
 
 export function FeaturesModal({ isOpen, onClose }: FeaturesModalProps) {
+  useEscapeKey(onClose, isOpen);
+
   if (!isOpen) return null;
 
   const features = [
@@ -48,7 +51,7 @@ export function FeaturesModal({ isOpen, onClose }: FeaturesModalProps) {
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '1.25rem' }}>
             <Zap size={20} color="var(--brand-light)" /> Fluxcast Capabilities
           </h2>
-          <button className="btn btn-icon" onClick={onClose}>
+          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>

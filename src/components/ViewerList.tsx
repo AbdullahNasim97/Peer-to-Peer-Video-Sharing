@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { User, Volume2, VolumeX, UserX, Ban, UserPlus, Shield } from 'lucide-react';
+import { Mic, MicOff, VolumeX, Volume2, UserX, Ban, UserPlus, Check, Crown } from 'lucide-react';
 import type { RoomParticipant } from '../types';
 import { InputDialogModal } from './InputDialogModal';
+
+interface LobbyUser {
+  id: string;
+  name: string;
+}
 
 interface ViewerListProps {
   participants: RoomParticipant[];
@@ -9,151 +14,167 @@ interface ViewerListProps {
   onKick?: (id: string) => void;
   onBan?: (id: string, duration: number) => void;
   onMute?: (id: string, muted: boolean) => void;
-  onInvite?: () => void;
-  onlineLobbyUsers?: any[];
+  onlineLobbyUsers?: LobbyUser[];
   onInviteUser?: (id: string) => void;
   selfId: string | null;
 }
 
+/** Stable hue per name, so each person keeps the same avatar colour on every device. */
+function nameHue(name: string) {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+  return h;
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+function Avatar({ name, size = 'md', speaking = false }: { name: string; size?: 'sm' | 'md'; speaking?: boolean }) {
+  return (
+    <span
+      className={`avatar avatar-${size} ${speaking ? 'is-speaking' : ''}`}
+      style={{ '--avatar-hue': nameHue(name) } as React.CSSProperties}
+      aria-hidden="true"
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
 /**
- * Renders the list of participants in the room with host controls.
+ * Renders the people in the room, host moderation controls, and lobby users the host can invite.
  */
-export function ViewerList({ 
-  participants, 
-  isHost, 
-  onKick, 
-  onBan, 
+export function ViewerList({
+  participants,
+  isHost,
+  onKick,
+  onBan,
   onMute,
-  onInviteUser, 
+  onInviteUser,
   onlineLobbyUsers = [],
-  selfId
+  selfId,
 }: ViewerListProps) {
   const [banModal, setBanModal] = useState<{ isOpen: boolean; targetId: string; name: string } | null>(null);
+  const [invited, setInvited] = useState<Set<string>>(() => new Set());
+
+  const invitableUsers = onlineLobbyUsers.filter(
+    (u) => u.id !== selfId && !participants.some((p) => p.id === u.id)
+  );
+
+  // Host first, then you, then everyone else in join order
+  const sorted = [...participants].sort((a, b) => {
+    const rank = (p: RoomParticipant) => (p.isHost ? 0 : p.id === selfId ? 1 : 2);
+    return rank(a) - rank(b);
+  });
+
   return (
     <div className="dashboard-card active-viewers">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3 style={{ margin: 0, fontSize: '0.82rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)' }}>
-          Participants
-        </h3>
-        <span className="badge">{participants.length}</span>
+      <div className="people-header">
+        <h3 className="people-title">People</h3>
+        <span className="people-count" aria-label={`${participants.length} in room`}>{participants.length}</span>
       </div>
 
-      <ul className="viewer-list" style={{ flex: 1, overflowY: 'auto' }}>
-        {participants.map(p => {
+      <ul className="viewer-list">
+        {sorted.map((p) => {
           const isSelf = p.id === selfId;
-          const isTransmitting = p.micEnabled && !p.isMutedByHost;
+          const isOffline = p.status === 'offline';
+          const isTransmitting = p.micEnabled && !p.isMutedByHost && !isOffline;
+          const statusText = isOffline
+            ? 'Reconnecting…'
+            : p.isMutedByHost
+              ? 'Muted by host'
+              : p.micEnabled
+                ? 'Mic on'
+                : 'Mic off';
 
           return (
-            <li
-              key={p.id}
-              className="participant-item"
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', opacity: p.status === 'offline' ? 0.45 : 1 }}>
-                <div style={{ 
-                  position: 'relative', 
-                  width: '32px', 
-                  height: '32px', 
-                  background: 'var(--bg-elevated)', 
-                  borderRadius: 'var(--radius-md)', 
-                  display: 'flex', 
-                  alignItems: 'center', 
-                  justifyContent: 'center',
-                  border: isTransmitting ? '2px solid var(--live)' : '1px solid var(--border-subtle)',
-                  boxShadow: isTransmitting ? '0 0 8px rgba(16, 185, 129, 0.3)' : 'none',
-                  transition: 'all 0.2s ease'
-                }}>
-                  <User size={15} color={p.isHost ? 'var(--brand-light)' : 'var(--text-secondary)'} />
+            <li key={p.id} className={`participant-item ${isOffline ? 'is-offline' : ''}`}>
+              <Avatar name={p.name} speaking={isTransmitting} />
+
+              <div className="participant-text">
+                <div className="participant-name-row">
+                  <span className="participant-name" title={p.name}>{p.name}</span>
                   {p.isHost && (
-                    <Shield size={9} style={{ position: 'absolute', bottom: -2, right: -2 }} color="var(--brand-light)" />
-                  )}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                      {p.name}
+                    <span className="role-chip role-host">
+                      <Crown size={10} aria-hidden="true" />
+                      Host
                     </span>
-                    {p.isHost && <span className="badge" style={{ fontSize: '0.6rem', padding: '0 4px', color: 'var(--brand-light)' }}>HOST</span>}
-                    {isSelf && <span className="badge" style={{ fontSize: '0.6rem', padding: '0 4px' }}>YOU</span>}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>#{p.id.slice(0, 4)}</span>
-                    {p.status === 'offline' && (
-                      <span className="badge" style={{ background: 'var(--danger-tint)', color: 'var(--danger)', fontSize: '0.6rem', padding: '0 4px' }}>OFFLINE</span>
-                    )}
-                  </div>
+                  )}
+                  {isSelf && <span className="role-chip">You</span>}
                 </div>
+                <span className={`participant-status ${p.isMutedByHost ? 'is-danger' : isTransmitting ? 'is-live' : ''}`}>
+                  {isOffline ? null : isTransmitting ? <Mic size={11} aria-hidden="true" /> : <MicOff size={11} aria-hidden="true" />}
+                  {statusText}
+                </span>
               </div>
 
-            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-               {/* Status Icons */}
-               <div style={{ display: 'flex', gap: '6px', marginRight: '4px' }}>
-                 {p.isMutedByHost ? (
-                   <span title="Muted by host"><VolumeX size={14} color="var(--danger)" /></span>
-                 ) : !p.micEnabled ? (
-                   <span title="Mic muted"><VolumeX size={14} color="var(--text-muted)" /></span>
-                 ) : (
-                   <Volume2 size={14} color="var(--live)" />
-                 )}
-               </div>
-
-               {/* Admin Controls */}
-               {isHost && !p.isHost && (
-                 <div className="admin-actions">
-                    <button 
-                      className={`btn btn-icon ${p.isMutedByHost ? 'btn-danger' : ''}`} 
-                      style={{ width: '28px', height: '28px' }}
-                      onClick={() => onMute?.(p.id, !p.isMutedByHost)}
-                      title={p.isMutedByHost ? "Unmute participant" : "Mute participant"}
-                    >
-                      {p.isMutedByHost ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                    </button>
-                    <button 
-                      className="btn btn-icon" 
-                      style={{ width: '28px', height: '28px', color: 'var(--warning)' }}
-                      onClick={() => onKick?.(p.id)}
-                      title="Kick from room"
-                    >
-                      <UserX size={13} />
-                    </button>
-                    <button 
-                      className="btn btn-icon" 
-                      style={{ width: '28px', height: '28px', color: 'var(--danger)' }}
-                      onClick={() => setBanModal({ isOpen: true, targetId: p.id, name: p.name })}
-                      title="Ban participant"
-                    >
-                      <Ban size={13} />
-                    </button>
-                 </div>
-               )}
-            </div>
-          </li>
+              {isHost && !p.isHost && (
+                <div className="admin-actions">
+                  <button
+                    className={`icon-action ${p.isMutedByHost ? 'is-active-danger' : ''}`}
+                    onClick={() => onMute?.(p.id, !p.isMutedByHost)}
+                    title={p.isMutedByHost ? 'Unmute participant' : 'Mute participant'}
+                    aria-label={p.isMutedByHost ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                    aria-pressed={p.isMutedByHost}
+                  >
+                    {p.isMutedByHost ? <VolumeX size={14} /> : <Volume2 size={14} />}
+                  </button>
+                  <button
+                    className="icon-action is-warning"
+                    onClick={() => onKick?.(p.id)}
+                    title="Remove from room"
+                    aria-label={`Remove ${p.name} from room`}
+                  >
+                    <UserX size={14} />
+                  </button>
+                  <button
+                    className="icon-action is-danger"
+                    onClick={() => setBanModal({ isOpen: true, targetId: p.id, name: p.name })}
+                    title="Ban participant"
+                    aria-label={`Ban ${p.name}`}
+                  >
+                    <Ban size={14} />
+                  </button>
+                </div>
+              )}
+            </li>
           );
         })}
       </ul>
 
-      {isHost && onlineLobbyUsers.length > 0 && (
-        <div className="lobby-invites" style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '1rem' }}>
-          <h4 style={{ fontSize: '0.8rem', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '10px' }}>
-            Online in Lobby
-          </h4>
-          <ul style={{ maxHeight: '120px', overflowY: 'auto' }}>
-            {onlineLobbyUsers
-              .filter(u => !participants.some(p => p.id === u.id))
-              .map(u => (
-                <li key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
-                  <span style={{ fontSize: '0.85rem' }}>{u.name}</span>
-                  <button 
-                    className="btn btn-primary" 
-                    style={{ padding: '2px 8px', fontSize: '0.7rem' }}
-                    onClick={() => {
-                      onInviteUser?.(u.id);
-                    }}
-                  >
-                    <UserPlus size={12} /> Invite
-                  </button>
-                </li>
-              ))}
-          </ul>
+      {isHost && (
+        <div className="lobby-invites">
+          <h4 className="invites-title">Online in lobby</h4>
+          {invitableUsers.length === 0 ? (
+            <p className="invites-empty">No one else is in the lobby right now.</p>
+          ) : (
+            <ul className="invite-list">
+              {invitableUsers.map((u) => {
+                const wasInvited = invited.has(u.id);
+                return (
+                  <li key={u.id} className="invite-item">
+                    <Avatar name={u.name} size="sm" />
+                    <span className="invite-name" title={u.name}>{u.name}</span>
+                    <button
+                      className={`invite-btn ${wasInvited ? 'is-sent' : ''}`}
+                      disabled={wasInvited}
+                      onClick={() => {
+                        onInviteUser?.(u.id);
+                        setInvited((prev) => new Set(prev).add(u.id));
+                      }}
+                      aria-label={wasInvited ? `Invite sent to ${u.name}` : `Invite ${u.name}`}
+                    >
+                      {wasInvited ? <Check size={12} /> : <UserPlus size={12} />}
+                      <span>{wasInvited ? 'Invited' : 'Invite'}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       )}
 

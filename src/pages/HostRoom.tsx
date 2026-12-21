@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { Monitor, Mic, MicOff, LogOut, Settings } from 'lucide-react';
+import { Monitor, MonitorOff, Mic, MicOff, LogOut, Settings } from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
 import { RoomSettingsModal } from '../components/RoomSettingsModal';
 import { RoomLayout } from '../components/RoomLayout';
@@ -7,9 +7,11 @@ import { BITRATE_TIERS } from '../lib/webrtcConfig';
 
 interface HostRoomProps {
   userName: string;
+  /** Asks for confirmation before ending; falls back to leaving immediately. */
+  onRequestLeave?: () => void;
 }
 
-export function HostRoom({ userName }: HostRoomProps) {
+export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
   const {
     roomState,
     localStream,
@@ -51,20 +53,23 @@ export function HostRoom({ userName }: HostRoomProps) {
 
   if (!roomState) return null;
 
+  const onEndSession = onRequestLeave ?? leaveRoom;
+
   const actions = (
     <>
-      <button 
-        className={`btn ${micEnabled ? 'btn-primary' : 'btn-danger'}`} 
+      <button
+        className={`btn btn-toggle ${micEnabled ? 'is-on' : 'is-off'}`}
         onClick={() => setMicEnabled(!micEnabled)}
         title={micEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
+        aria-pressed={micEnabled}
       >
         {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
         <span>{micEnabled ? 'Mic On' : 'Muted'}</span>
       </button>
 
       {!localStream ? (
-        <button 
-          className="btn btn-primary" 
+        <button
+          className="btn"
           onClick={() => startBroadcast(resolution, fps)}
           disabled={isStartingBroadcast}
         >
@@ -73,6 +78,7 @@ export function HostRoom({ userName }: HostRoomProps) {
         </button>
       ) : (
         <button className="btn btn-danger" onClick={stopBroadcast}>
+          <MonitorOff size={15} />
           <span>Stop Sharing</span>
         </button>
       )}
@@ -80,46 +86,47 @@ export function HostRoom({ userName }: HostRoomProps) {
   );
 
   const adminPanel = (
-    <div className="settings-panel">
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-         <div className="control-group">
-           <label>Resolution</label>
-           <select value={resolution} onChange={(e) => setResolution(Number(e.target.value))} className="dropdown-select">
-             <option value={480}>480p SD</option>
-             <option value={720}>720p HD</option>
-             <option value={1080}>1080p FHD</option>
-           </select>
-         </div>
-         <div className="control-group">
-           <label>Frame Rate</label>
-           <select 
-             value={fps} 
-             onChange={(e) => {
-               const newFps = Number(e.target.value);
-               setFps(newFps);
-               const targetBitrate = newFps >= 60 ? BITRATE_TIERS.ULTRA_60 : BITRATE_TIERS.HD_30;
-               setStreamingQuality(targetBitrate, newFps);
-             }} 
-             className="dropdown-select"
-           >
-             <option value={15}>15 FPS</option>
-             <option value={30}>30 FPS</option>
-             <option value={60}>60 FPS (Pro LAN)</option>
-           </select>
-         </div>
-         <div className="control-group">
-           <label>Session</label>
-           <div style={{ display: 'flex', gap: '6px' }}>
-             <button className="btn btn-icon" onClick={() => setIsSettingsOpen(true)} title="Room Permissions">
-               <Settings size={15} />
-             </button>
-             <button className="btn btn-danger" style={{ flex: 1 }} onClick={leaveRoom}>
-               <LogOut size={13} />
-               <span>End</span>
-             </button>
-           </div>
-         </div>
+    <div className="settings-panel host-toolbar">
+      <div className="toolbar-group" role="group" aria-label="Stream quality">
+        <span className="toolbar-label">Quality</span>
+        <select
+          id="host-resolution"
+          aria-label="Resolution"
+          value={resolution}
+          onChange={(e) => setResolution(Number(e.target.value))}
+          className="dropdown-select toolbar-select"
+        >
+          <option value={480}>480p</option>
+          <option value={720}>720p HD</option>
+          <option value={1080}>1080p FHD</option>
+        </select>
+        <select
+          id="host-fps"
+          aria-label="Frame rate"
+          value={fps}
+          onChange={(e) => {
+            const newFps = Number(e.target.value);
+            setFps(newFps);
+            const targetBitrate = newFps >= 60 ? BITRATE_TIERS.ULTRA_60 : BITRATE_TIERS.HD_30;
+            setStreamingQuality(targetBitrate, newFps);
+          }}
+          className="dropdown-select toolbar-select"
+        >
+          <option value={15}>15 fps</option>
+          <option value={30}>30 fps</option>
+          <option value={60}>60 fps</option>
+        </select>
+        <button className="btn toolbar-ghost" onClick={() => setIsSettingsOpen(true)} title="Room permissions">
+          <Settings size={14} />
+          <span>Permissions</span>
+        </button>
       </div>
+
+      <button className="btn btn-danger end-session-btn" onClick={onEndSession}>
+        <LogOut size={14} />
+        <span>End Session</span>
+      </button>
+
       <RoomSettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

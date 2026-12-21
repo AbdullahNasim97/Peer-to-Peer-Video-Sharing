@@ -174,19 +174,8 @@ export function VideoPlayer({
           </div>
         </div>
       ) : (
-        <div
-          style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px', padding: '2rem' }}
-        >
-          <div style={{ 
-            width: '64px', 
-            height: '64px', 
-            borderRadius: 'var(--radius-lg)', 
-            background: 'var(--bg-elevated)', 
-            border: '1px solid var(--border-default)',
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center' 
-          }}>
+        <div className="placeholder-inner">
+          <div className="placeholder-icon">
             {isHost ? (
               <Radio size={28} color="var(--brand-light)" />
             ) : (
@@ -194,11 +183,11 @@ export function VideoPlayer({
             )}
           </div>
 
-          <div style={{ textAlign: 'center' }}>
-            <p style={{ margin: 0, fontWeight: 600, fontSize: '1rem', color: 'var(--text-primary)' }}>
+          <div>
+            <p className="placeholder-title">
               {isHost ? 'Ready to Broadcast' : 'Waiting for Broadcast'}
             </p>
-            <p style={{ margin: '4px 0 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+            <p className="placeholder-desc">
               {isHost 
                 ? (isStartingBroadcast ? 'Opening screen picker...' : 'Select a monitor or application window to begin sharing') 
                 : 'The host has not started streaming their screen yet'}
@@ -206,9 +195,9 @@ export function VideoPlayer({
           </div>
 
           {isHost ? (
-            <button 
-              className="btn btn-primary" 
-              style={{ marginTop: '8px' }} 
+            <button
+              className="btn btn-primary"
+              style={{ marginTop: '4px' }}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!isStartingBroadcast) {
@@ -221,7 +210,7 @@ export function VideoPlayer({
               <span>{isStartingBroadcast ? 'Opening Picker...' : 'Select Screen to Share'}</span>
             </button>
           ) : (
-            <div className="spinner" style={{ marginTop: '8px' }} />
+            <div className="spinner" style={{ marginTop: '4px' }} role="status" aria-label="Waiting for the host" />
           )}
         </div>
       )}

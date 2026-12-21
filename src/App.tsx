@@ -10,7 +10,9 @@ import { ViewerRoom } from './pages/ViewerRoom';
 import { ModalManager } from './components/ModalManager';
 import { InputDialogModal } from './components/InputDialogModal';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
+import { useEscapeKey } from './hooks/useEscapeKey';
 
+import { ArrowRight, Shuffle, Wifi, ShieldCheck, Zap } from 'lucide-react';
 import type { Role } from './types';
 import './App.css';
 
@@ -133,11 +135,13 @@ export default function App() {
 
   const isHost = roomState?.hostId === socket?.id;
 
+  useEscapeKey(() => setConfirmModal(null), !!confirmModal?.isOpen);
+
   return (
     <div className="app-container">
       <Header
         role={role}
-        onBack={role !== 'selection' ? handleBack : undefined}
+        onBack={role === 'room' ? handleBack : undefined}
         isHost={isHost}
         onTogglePeers={() => setIsPeersOpen(!isPeersOpen)}
         onToggleChat={() => setIsChatOpen(!isChatOpen)}
@@ -152,44 +156,69 @@ export default function App() {
 
       <main className="main-content">
         {role === 'selection' && (
-           <div className="modal-content" style={{ maxWidth: '400px', margin: 'auto', textAlign: 'center' }}>
-             <div style={{ marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
-                <div style={{ width: '56px', height: '56px', background: 'var(--bg-elevated)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-default)', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <img src="/logo.png" alt="Fluxcast Logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                </div>
-                <div>
-                  <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>Welcome to Fluxcast</h2>
-                  <p className="subtitle" style={{ margin: '0.35rem 0 0', fontSize: '0.82rem' }}>Set your device display name to join the local mesh.</p>
-                </div>
-             </div>
-             
-             <div style={{ textAlign: 'left', marginBottom: '1.5rem' }}>
-                <label style={{ fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: '0.5rem', display: 'block' }}>
-                  Display Name
-                </label>
-                <input 
-                   type="text" 
-                   className="text-input" 
-                   value={viewerName} 
-                   onChange={(e) => setViewerName(e.target.value)} 
-                   placeholder="e.g. Abdullah's MacBook"
-                   autoFocus
-                />
-             </div>
-
-             <button className="btn btn-primary btn-large" style={{ width: '100%' }} onClick={() => {
-                updateIdentity(viewerName);
+          <div className="welcome-stage">
+            <form
+              className="modal-content welcome-card"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!viewerName.trim()) return;
+                updateIdentity(viewerName.trim());
                 setRole('lobby');
-             }}>
-                Continue to Lobby
-             </button>
-           </div>
+              }}
+            >
+              <div className="welcome-head">
+                <div className="welcome-logo-wrap" aria-hidden="true">
+                  <span className="welcome-ring" />
+                  <span className="welcome-ring delay" />
+                  <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="welcome-logo" />
+                </div>
+                <h2 className="welcome-title">Welcome to Fluxcast</h2>
+                <p className="welcome-sub">Choose the name other devices on your network will see.</p>
+              </div>
+
+              <div className="form-group welcome-field">
+                <label className="form-label" htmlFor="display-name">Display name</label>
+                <div className="welcome-input-row">
+                  <input
+                    id="display-name"
+                    type="text"
+                    className="text-input"
+                    value={viewerName}
+                    onChange={(e) => setViewerName(e.target.value)}
+                    placeholder="e.g. Abdullah's MacBook"
+                    maxLength={40}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="welcome-shuffle"
+                    onClick={() => setViewerName(generateDeviceName())}
+                    title="Suggest a random name"
+                    aria-label="Suggest a random name"
+                  >
+                    <Shuffle size={15} />
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" className="btn btn-primary btn-large welcome-submit" disabled={!viewerName.trim()}>
+                <span>Continue to Lobby</span>
+                <ArrowRight size={16} className="welcome-submit-arrow" />
+              </button>
+            </form>
+
+            <ul className="welcome-facts">
+              <li><Wifi size={14} aria-hidden="true" /><span>Works on your local network</span></li>
+              <li><ShieldCheck size={14} aria-hidden="true" /><span>No account, no cloud relay</span></li>
+              <li><Zap size={14} aria-hidden="true" /><span>Direct peer-to-peer video</span></li>
+            </ul>
+          </div>
         )}
 
         {role === 'lobby' && <Lobby rooms={lobbyState.rooms} />}
 
         {role === 'room' && roomState && (
-          isHost ? <HostRoom userName={viewerName} /> : <ViewerRoom userName={viewerName} />
+          isHost ? <HostRoom userName={viewerName} onRequestLeave={handleBack} /> : <ViewerRoom userName={viewerName} />
         )}
       </main>
 
@@ -220,7 +249,7 @@ export default function App() {
             sendLobbyMessage(txt, viewerName);
           }
         }}
-        chatTitle={role === 'room' ? `Room Chat (${roomState?.id || ''})` : 'Universal Network Chat'}
+        chatTitle={role === 'room' ? `Room Chat · ${roomState?.id || ''}` : 'Network Chat'}
         chatSenderName={viewerName}
         allowLinks={role === 'room' ? roomState?.settings?.allowChatLinks : true}
         onlineUsers={lobbyState.onlineUsers}
@@ -261,13 +290,13 @@ export default function App() {
 
       {/* Aesthetic Confirmation Modal */}
       {confirmModal?.isOpen && (
-        <div className="modal-overlay" style={{ zIndex: 11000 }}>
-          <div className="glass-panel modal-content" style={{ textAlign: 'center', maxWidth: '400px' }}>
-            <h2 style={{ marginBottom: '1rem' }}>{confirmModal.title}</h2>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>{confirmModal.message}</p>
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <button className="btn btn-danger" style={{ flex: 1 }} onClick={confirmModal.onConfirm}>Confirm</button>
-              <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmModal(null)}>Cancel</button>
+        <div className="modal-overlay" style={{ zIndex: 11000 }} onClick={(e) => { if (e.target === e.currentTarget) setConfirmModal(null); }}>
+          <div className="modal-content confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
+            <h2 id="confirm-title" className="confirm-title">{confirmModal.title}</h2>
+            <p className="confirm-message">{confirmModal.message}</p>
+            <div className="confirm-actions">
+              <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmModal(null)} autoFocus>Cancel</button>
+              <button className="btn btn-danger" style={{ flex: 1 }} onClick={confirmModal.onConfirm}>Leave</button>
             </div>
           </div>
         </div>
