@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session, desktopCapturer, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, session, desktopCapturer, Menu, ipcMain, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -10,9 +10,11 @@ const DEV_URL = 'http://localhost:5173';
 const APP_URL = isDev ? DEV_URL : `https://127.0.0.1:${HTTPS_PORT}`;
 const APP_ORIGIN = new URL(APP_URL).origin;
 
-const serverDir = app.isPackaged
-  ? path.join(process.resourcesPath, 'app.asar.unpacked', 'server')
-  : path.join(__dirname, '..', 'server');
+const serverDir = path.join(__dirname, '..', 'server');
+// The app folder is read-only once packaged, so the certificate lives with the user's data.
+const certDir = app.isPackaged
+  ? path.join(app.getPath('userData'), 'certs')
+  : path.join(serverDir, 'certs');
 
 Menu.setApplicationMenu(null);
 
@@ -30,7 +32,7 @@ if (!app.requestSingleInstanceLock()) {
   /** Electron's fingerprint format for our own server certificate ("sha256/<base64>"). */
   function ownCertificateFingerprint() {
     try {
-      const pem = fs.readFileSync(path.join(serverDir, 'certs', 'cert.pem'));
+      const pem = fs.readFileSync(path.join(certDir, 'cert.pem'));
       const der = new crypto.X509Certificate(pem).raw;
       return `sha256/${crypto.createHash('sha256').update(der).digest('base64')}`;
     } catch {
@@ -52,11 +54,16 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   async function startSignalingServer() {
-    process.env.STATIC_DIR = path.join(__dirname, '..', 'dist');
     try {
-      await import(pathToFileURL(path.join(serverDir, 'index.js')).href);
+      const { startServer } = await import(pathToFileURL(path.join(serverDir, 'createServer.js')).href);
+      await startServer({ httpsPort: HTTPS_PORT, certDir });
+      return true;
     } catch (err) {
       console.error('[Main] Failed to start signaling server:', err);
+      dialog.showErrorBox('Nearcast could not start', err.code === 'EADDRINUSE'
+        ? `Another program is already using port ${err.port}. Close it (it may be another copy of the Nearcast server) and open Nearcast again.`
+        : String(err.message ?? err));
+      return false;
     }
   }
 
@@ -74,7 +81,7 @@ if (!app.requestSingleInstanceLock()) {
       height: 800,
       title: 'Nearcast',
       autoHideMenuBar: true,
-      icon: path.join(__dirname, '../public/logo.png'),
+      icon: path.join(__dirname, app.isPackaged ? '../dist/logo.png' : '../public/logo.png'),
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -94,6 +101,21 @@ if (!app.requestSingleInstanceLock()) {
         event.preventDefault();
         if (/^https?:\/\//i.test(url)) shell.openExternal(url);
       }
+    });
+
+    // In a room, the page asks before it is closed. Electron shows no dialog for
+    // that by itself: without this the close button would silently do nothing.
+    win.webContents.on('will-prevent-unload', (event) => {
+      const choice = dialog.showMessageBoxSync(win, {
+        type: 'question',
+        buttons: ['Leave and close', 'Stay'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Nearcast',
+        message: 'Leave the room and close Nearcast?',
+        detail: 'If you are hosting, the session ends for everyone, and devices using this computer as their server are disconnected.',
+      });
+      if (choice === 0) event.preventDefault();
     });
 
     win.loadURL(APP_URL);
@@ -124,7 +146,7 @@ if (!app.requestSingleInstanceLock()) {
       callback({ video: chosen, audio: chosen.id.startsWith('screen') ? loopback : undefined });
     });
 
-    if (!isDev) await startSignalingServer();
+    if (!isDev && !(await startSignalingServer())) return app.quit();
     createWindow();
 
     app.on('activate', () => {

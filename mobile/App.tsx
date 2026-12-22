@@ -14,7 +14,7 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { theme as defaultTheme } from './src/styles/theme';
 
 function MainNavigator() {
-  const { roomState, setServerUrl, connectToServer, joinRoom } = useNearcast();
+  const { roomState, connectToServer, joinRoom } = useNearcast();
   const { theme, themeId } = useTheme();
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
   const [isSplashVisible, setIsSplashVisible] = useState(true);
@@ -29,14 +29,11 @@ function MainNavigator() {
     setIsQrScannerOpen(false);
 
     if (serverUrl) {
-      setServerUrl(serverUrl);
       connectToServer(serverUrl);
     }
 
     if (roomId) {
-      setTimeout(() => {
-        joinRoom(roomId);
-      }, 500);
+      joinRoom(roomId); // sent once the server has answered
     }
   };
 

@@ -111,7 +111,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             ]}
           />
           <View style={styles.logoBadge}>
-            <Radio size={42} color="#3b82f6" />
+            <Radio size={42} color={theme.colors.primary} />
           </View>
         </View>
 
@@ -126,7 +126,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
             <Text style={styles.badgeText}>LAN Mesh</Text>
           </View>
           <View style={styles.featureBadge}>
-            <Shield size={12} color="#3b82f6" />
+            <Shield size={12} color={theme.colors.primary} />
             <Text style={styles.badgeText}>WebRTC</Text>
           </View>
           <View style={styles.featureBadge}>
@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
     width: width * 0.8,
     height: width * 0.8,
     borderRadius: (width * 0.8) / 2,
-    backgroundColor: 'rgba(59, 130, 246, 0.08)',
+    backgroundColor: theme.colors.primaryTint,
   },
   glowBottom: {
     position: 'absolute',
@@ -188,7 +188,7 @@ const styles = StyleSheet.create({
     height: 110,
     borderRadius: 55,
     borderWidth: 2,
-    borderColor: '#3b82f6',
+    borderColor: theme.colors.primary,
   },
   logoBadge: {
     width: 80,
@@ -196,10 +196,10 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     backgroundColor: 'rgba(24, 28, 44, 0.9)',
     borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.35)',
+    borderColor: theme.colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#3b82f6',
+    shadowColor: theme.colors.primary,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.4,
     shadowRadius: 16,
@@ -244,7 +244,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(17, 20, 32, 0.8)',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.2)',
+    borderColor: theme.colors.primaryTint,
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 8,

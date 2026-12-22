@@ -28,10 +28,17 @@ type StatsCallback = (stats: StreamStats) => void;
 class MobilePeerManager {
   private peers: Map<string, RTCPeerConnection> = new Map();
   private remoteStreams: Map<string, MediaStream> = new Map();
+  /** The stream carrying each peer's picture (their microphone is a separate stream). */
+  private videoStreams: Map<string, MediaStream> = new Map();
   private pendingCandidates: Map<string, any[]> = new Map();
   private localAudioStream: MediaStream | null = null;
   private localScreenStream: MediaStream | null = null;
-  private isMicMuted: boolean = false;
+  private isMicMuted: boolean = true;
+  private myId: string = '';
+  /** Peers with an offer of ours still being created. */
+  private makingOffer: Set<string> = new Set();
+  /** Peers we must offer to again once the connection is stable. */
+  private needsOffer: Set<string> = new Set();
 
   private onTrackCallback?: TrackCallback;
   private onStateCallback?: StateCallback;
@@ -49,7 +56,6 @@ class MobilePeerManager {
     if (!sdp || bitrateBps <= 0) return sdp;
 
     const kbps = Math.round(bitrateBps / 1000);
-    const minKbps = Math.min(2000, kbps);
     const startKbps = Math.min(6000, kbps);
 
     const lines = sdp.split(/\r\n|\r|\n/);
@@ -79,8 +85,9 @@ class MobilePeerManager {
 
       // Inject GCC bitrate parameters on video fmtp lines to eliminate slow-start pixelation
       if (inVideoSection && line.startsWith('a=fmtp:')) {
-        if (!line.includes('x-google-min-bitrate')) {
-          line = `${line};x-google-min-bitrate=${minKbps};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${kbps}`;
+        // No forced minimum: a weak Wi-Fi link must be able to drop below it.
+        if (!line.includes('x-google-start-bitrate')) {
+          line = `${line};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${kbps}`;
         }
       }
 
@@ -119,7 +126,6 @@ class MobilePeerManager {
         params.encodings = [{}];
       }
       params.encodings[0].maxBitrate = 8000000;
-      params.encodings[0].minBitrate = 2000000;
       params.encodings[0].maxFramerate = 30;
       params.degradationPreference = 'maintain-resolution';
       await videoSender.setParameters(params);
@@ -154,6 +160,9 @@ class MobilePeerManager {
         video: false,
       });
 
+      stream.getAudioTracks().forEach((track: any) => {
+        track.enabled = !this.isMicMuted;
+      });
       this.localAudioStream = stream;
       console.log('[PeerManager] Local microphone initialized');
       return stream;
@@ -161,6 +170,10 @@ class MobilePeerManager {
       console.warn('[PeerManager] Failed to acquire microphone:', err);
       return null;
     }
+  }
+
+  public getVideoStream(peerId: string): MediaStream | undefined {
+    return this.videoStreams.get(peerId);
   }
 
   public isSharingScreen(): boolean {
@@ -202,28 +215,7 @@ class MobilePeerManager {
           }
         }
 
-        for (const [peerId, pc] of this.peers.entries()) {
-          try {
-            const senders = (pc as any).getSenders ? (pc as any).getSenders() : [];
-            let videoSender = senders.find((s: any) => s.track && s.track.kind === 'video');
-            if (videoSender) {
-              if (videoSender.replaceTrack) {
-                await videoSender.replaceTrack(videoTrack);
-              }
-            } else {
-              videoSender = pc.addTrack(videoTrack, stream);
-            }
-            await this.applyVideoSenderParams(videoSender);
-
-            const offer = await pc.createOffer();
-            const mungedSdp = this.applySdpBandwidth(offer.sdp || '', 8000000);
-            const sessionDesc = new RTCSessionDescription({ type: offer.type, sdp: mungedSdp });
-            await pc.setLocalDescription(sessionDesc);
-            signalingService.sendOffer(peerId, sessionDesc);
-          } catch (e) {
-            console.warn(`[PeerManager] Error offering screen to ${peerId}:`, e);
-          }
-        }
+        for (const peerId of [...this.peers.keys()]) await this.offerLocalTracks(peerId);
       }
 
       return stream;
@@ -231,6 +223,92 @@ class MobilePeerManager {
       console.warn('[PeerManager] Mobile screen capture canceled or failed:', err);
       return null;
     }
+  }
+
+  /** Adds any local track the peer does not have yet; true when something was added. */
+  private async attachLocalTracks(pc: any): Promise<boolean> {
+    let added = false;
+    for (const stream of [this.localAudioStream, this.localScreenStream]) {
+      if (!stream) continue;
+      for (const track of stream.getTracks() as any[]) {
+        let sender = pc.getSenders().find((s: any) => s.track?.id === track.id);
+        if (!sender) {
+          sender = pc.addTrack(track, stream);
+          added = true;
+        }
+        if (track.kind === 'video') await this.applyVideoSenderParams(sender);
+      }
+    }
+    return added;
+  }
+
+  private async offerLocalTracks(peerId: string) {
+    const pc = this.peers.get(peerId);
+    if (!pc) return;
+    try {
+      if (await this.attachLocalTracks(pc)) await this.negotiate(peerId);
+    } catch (e) {
+      console.warn(`[PeerManager] Error adding tracks for ${peerId}:`, e);
+    }
+  }
+
+  /** Sends an offer, or remembers to once the current exchange has finished. */
+  private async negotiate(peerId: string) {
+    const pc = this.peers.get(peerId);
+    if (!pc) return;
+    if (pc.signalingState !== 'stable' || this.makingOffer.has(peerId)) {
+      this.needsOffer.add(peerId);
+      return;
+    }
+    this.needsOffer.delete(peerId);
+    this.makingOffer.add(peerId);
+    try {
+      const offer = await pc.createOffer({});
+      // The other side may have made an offer while ours was being created.
+      if (pc.signalingState !== 'stable') {
+        this.needsOffer.add(peerId);
+        return;
+      }
+      const desc = new RTCSessionDescription({
+        type: offer.type,
+        sdp: this.applySdpBandwidth(offer.sdp || '', 8000000),
+      });
+      await pc.setLocalDescription(desc);
+      signalingService.sendOffer(peerId, desc);
+    } catch (e) {
+      console.warn(`[PeerManager] Could not offer to ${peerId}:`, e);
+    } finally {
+      this.makingOffer.delete(peerId);
+      if (this.needsOffer.has(peerId) && pc.signalingState === 'stable') void this.negotiate(peerId);
+    }
+  }
+
+  private async negotiateIfNeeded(peerId: string) {
+    if (this.needsOffer.has(peerId)) await this.negotiate(peerId);
+  }
+
+  private async flushCandidates(peerId: string, pc: RTCPeerConnection) {
+    const queued = this.pendingCandidates.get(peerId) || [];
+    this.pendingCandidates.delete(peerId);
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch (e) {
+        console.warn('[PeerManager] Error applying queued candidate:', e);
+      }
+    }
+  }
+
+  private dropPeer(peerId: string) {
+    try {
+      this.peers.get(peerId)?.close();
+    } catch (e) {}
+    this.peers.delete(peerId);
+    this.remoteStreams.delete(peerId);
+    this.videoStreams.delete(peerId);
+    this.pendingCandidates.delete(peerId);
+    this.makingOffer.delete(peerId);
+    this.needsOffer.delete(peerId);
   }
 
   public stopScreenCapture() {
@@ -243,7 +321,7 @@ class MobilePeerManager {
       this.localScreenStream = null;
 
       // Remove video senders from peers
-      for (const pc of this.peers.values()) {
+      for (const [peerId, pc] of this.peers) {
         try {
           const senders = (pc as any).getSenders ? (pc as any).getSenders() : [];
           for (const sender of senders) {
@@ -251,6 +329,7 @@ class MobilePeerManager {
               (pc as any).removeTrack(sender);
             }
           }
+          void this.negotiate(peerId);
         } catch (e) {}
       }
 
@@ -261,62 +340,36 @@ class MobilePeerManager {
 
   public async syncParticipants(participants: Array<{ id: string }>, myId: string) {
     if (!myId) return;
+    this.myId = myId;
 
-    // Prune stale peer connections that left or reconnected under a new socket ID
+    // Drop connections to people who left or reconnected under a new socket ID
     const activeIds = new Set(participants.map((p) => p.id));
-    for (const [peerId, pc] of this.peers.entries()) {
-      if (!activeIds.has(peerId)) {
-        console.log(`[PeerManager] Pruning disconnected peer ${peerId}`);
-        try {
-          pc.close();
-        } catch (e) {}
-        this.peers.delete(peerId);
-        this.remoteStreams.delete(peerId);
-        this.pendingCandidates.delete(peerId);
-      }
+    for (const peerId of [...this.peers.keys()]) {
+      if (!activeIds.has(peerId)) this.dropPeer(peerId);
     }
 
     for (const p of participants) {
       if (p.id === myId) continue;
-      const pc = this.getOrCreatePeer(p.id);
-
-      // If we are currently sharing screen, offer it to this peer
-      if (this.localScreenStream) {
-        const videoTrack = this.localScreenStream.getVideoTracks()[0];
-        if (videoTrack) {
-          const senders = (pc as any).getSenders ? (pc as any).getSenders() : [];
-          let videoSender = senders.find((s: any) => s.track && s.track.kind === 'video');
-          if (videoSender) {
-            if (videoSender.replaceTrack) {
-              await videoSender.replaceTrack(videoTrack);
-            }
-          } else {
-            videoSender = pc.addTrack(videoTrack, this.localScreenStream);
-          }
-          await this.applyVideoSenderParams(videoSender);
-
-          try {
-            const offer = await pc.createOffer();
-            const mungedSdp = this.applySdpBandwidth(offer.sdp || '', 8000000);
-            const sessionDesc = new RTCSessionDescription({ type: offer.type, sdp: mungedSdp });
-            await pc.setLocalDescription(sessionDesc);
-            signalingService.sendOffer(p.id, sessionDesc);
-          } catch (err) {
-            console.warn(`[PeerManager] Error offering screen to participant ${p.id}:`, err);
-          }
-        }
-      }
+      this.getOrCreatePeer(p.id);
+      await this.offerLocalTracks(p.id);
     }
   }
 
   public setMicEnabled(enabled: boolean) {
-    this.isMicMuted = !enabled;
-    if (this.localAudioStream) {
-      this.localAudioStream.getAudioTracks().forEach((track: any) => {
-        track.enabled = enabled;
-      });
-    }
+    this.applyMic(enabled);
     signalingService.toggleMic(enabled);
+  }
+
+  /** Turns the microphone off here without telling the server (it already knows). */
+  public silenceMic() {
+    this.applyMic(false);
+  }
+
+  private applyMic(enabled: boolean) {
+    this.isMicMuted = !enabled;
+    this.localAudioStream?.getAudioTracks().forEach((track: any) => {
+      track.enabled = enabled;
+    });
   }
 
   /**
@@ -329,49 +382,27 @@ class MobilePeerManager {
     console.log(`[PeerManager] Creating RTCPeerConnection for ${peerId}`);
     pc = new RTCPeerConnection(RTC_CONFIG);
     this.peers.set(peerId, pc);
-    this.pendingCandidates.set(peerId, []);
-
-    // Attach local audio track if available
-    if (this.localAudioStream) {
-      this.localAudioStream.getTracks().forEach((track: any) => {
-        try {
-          pc?.addTrack(track, this.localAudioStream!);
-        } catch (e) {
-          console.warn('[PeerManager] Error adding audio track:', e);
-        }
-      });
-    }
-
-    // Attach local screen track if available
-    if (this.localScreenStream) {
-      this.localScreenStream.getTracks().forEach((track: any) => {
-        try {
-          pc?.addTrack(track, this.localScreenStream!);
-        } catch (e) {
-          console.warn('[PeerManager] Error adding screen track:', e);
-        }
-      });
-    }
 
     // ICE Candidate trickle
-    pc.onicecandidate = (event: any) => {
+    (pc as any).onicecandidate = (event: any) => {
       if (event.candidate) {
         signalingService.sendCandidate(peerId, event.candidate);
       }
     };
 
     // Connection state monitor
-    pc.onconnectionstatechange = () => {
+    (pc as any).onconnectionstatechange = () => {
       const state = pc?.connectionState ?? 'unknown';
       console.log(`[PeerManager] Peer ${peerId} state: ${state}`);
       this.onStateCallback?.(peerId, state);
     };
 
     // Remote track arrived
-    pc.ontrack = (event: any) => {
+    (pc as any).ontrack = (event: any) => {
       console.log(`[PeerManager] Received remote track from ${peerId}:`, event.track.kind);
       const stream = event.streams?.[0] || new MediaStream([event.track]);
       this.remoteStreams.set(peerId, stream);
+      if (event.track.kind === 'video') this.videoStreams.set(peerId, stream);
       this.onTrackCallback?.(peerId, stream);
     };
 
@@ -384,19 +415,15 @@ class MobilePeerManager {
   public async handleOffer(from: string, offer: any) {
     const pc = this.getOrCreatePeer(from);
     try {
-      console.log(`[PeerManager] Handling offer from ${from}`);
-      await pc.setRemoteDescription(new RTCSessionDescription(offer));
-
-      // Flush buffered ICE candidates
-      const queued = this.pendingCandidates.get(from) || [];
-      while (queued.length > 0) {
-        const cand = queued.shift();
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(cand));
-        } catch (e) {
-          console.warn('[PeerManager] Error flushing queued candidate:', e);
-        }
+      if (pc.signalingState === 'have-local-offer') {
+        // Both sides offered at once. Same rule as the web app: the greater ID gives way.
+        if (this.myId <= from) return;
+        await pc.setLocalDescription(new RTCSessionDescription({ type: 'rollback', sdp: '' }));
+        this.needsOffer.add(from);
       }
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      await this.flushCandidates(from, pc);
+      if (await this.attachLocalTracks(pc)) this.needsOffer.add(from);
 
       // Create Answer with high-bitrate SDP munging
       const answer = await pc.createAnswer();
@@ -404,6 +431,7 @@ class MobilePeerManager {
       const sessionDesc = new RTCSessionDescription({ type: answer.type, sdp: mungedSdp });
       await pc.setLocalDescription(sessionDesc);
       signalingService.sendAnswer(from, sessionDesc);
+      await this.negotiateIfNeeded(from);
     } catch (err) {
       console.error(`[PeerManager] Failed to handle offer from ${from}:`, err);
     }
@@ -414,20 +442,11 @@ class MobilePeerManager {
    */
   public async handleAnswer(from: string, answer: any) {
     const pc = this.peers.get(from);
-    if (!pc) return;
+    if (!pc || pc.signalingState !== 'have-local-offer') return;
     try {
-      console.log(`[PeerManager] Handling answer from ${from}`);
       await pc.setRemoteDescription(new RTCSessionDescription(answer));
-
-      const queued = this.pendingCandidates.get(from) || [];
-      while (queued.length > 0) {
-        const cand = queued.shift();
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(cand));
-        } catch (e) {
-          console.warn('[PeerManager] Error applying queued candidate:', e);
-        }
-      }
+      await this.flushCandidates(from, pc);
+      await this.negotiateIfNeeded(from);
     } catch (err) {
       console.error(`[PeerManager] Failed to handle answer from ${from}:`, err);
     }
@@ -440,7 +459,7 @@ class MobilePeerManager {
     const pc = this.peers.get(from);
     if (!pc || !pc.remoteDescription) {
       const queued = this.pendingCandidates.get(from) || [];
-      queued.push(candidate);
+      if (queued.length < 64) queued.push(candidate);
       this.pendingCandidates.set(from, queued);
       return;
     }
@@ -525,16 +544,9 @@ class MobilePeerManager {
    */
   public cleanup() {
     this.stopStatsSampling();
-    this.stopScreenCapture();
-
-    this.peers.forEach((pc, id) => {
-      try {
-        pc.close();
-      } catch (e) {}
-    });
-    this.peers.clear();
-    this.remoteStreams.clear();
+    for (const peerId of [...this.peers.keys()]) this.dropPeer(peerId);
     this.pendingCandidates.clear();
+    this.stopScreenCapture();
 
     if (this.localAudioStream) {
       this.localAudioStream.getTracks().forEach((track: any) => {

@@ -2,7 +2,7 @@
  * LobbyScreen.tsx — Segregated, Notch-Aware P2P Video & Screen Sharing Lobby
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -47,7 +47,6 @@ type LobbyTab = 'rooms' | 'network';
 export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => {
   const {
     serverUrl,
-    setServerUrl,
     userName,
     setUserName,
     status,
@@ -57,31 +56,48 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
     connectToServer,
     createRoom,
     joinRoom,
+    passwordRequest,
+    dismissPasswordRequest,
   } = useNearcast();
 
   const [activeTab, setActiveTab] = useState<LobbyTab>('rooms');
   const [inputRoomCode, setInputRoomCode] = useState('');
   const [hostRoomName, setHostRoomName] = useState('');
-  const [passwordModalRoom, setPasswordModalRoom] = useState<string | null>(null);
+  const [chosenLockedRoom, setChosenLockedRoom] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Asked for by the server (typed name, QR code, wrong password) or a locked room was tapped.
+  const passwordModalRoom = passwordRequest?.roomId ?? chosenLockedRoom;
+  const closePasswordModal = () => {
+    setChosenLockedRoom(null);
+    dismissPasswordRequest();
+    setPasswordInput('');
+  };
+
   const isConnected = status === 'connected';
   const isConnecting = status === 'connecting';
+
+  /** Room requests wait for the connection, so it only has to be started. */
+  const ensureConnected = () => {
+    if (!isConnected && !isConnecting) connectToServer(serverUrl);
+    return !!serverUrl;
+  };
 
   const handleJoinByCode = () => {
     const code = inputRoomCode.trim();
     if (!code) {
-      Alert.alert('Room Code Required', 'Please enter a 6-digit room code or room name.');
+      Alert.alert('Room name needed', 'Type the room name shown on the host screen.');
       return;
     }
+    if (!ensureConnected()) return;
     joinRoom(code);
   };
 
   const handleSelectRoom = (room: PublicRoomSummary) => {
     if (room.isLocked) {
-      setPasswordModalRoom(room.id);
+      setChosenLockedRoom(room.id);
     } else {
       joinRoom(room.id);
     }
@@ -90,8 +106,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
   const handleJoinWithPassword = () => {
     if (!passwordModalRoom) return;
     joinRoom(passwordModalRoom, passwordInput);
-    setPasswordModalRoom(null);
-    setPasswordInput('');
+    closePasswordModal();
   };
 
   const handleRefresh = () => {
@@ -106,7 +121,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
       <View style={styles.topHeader}>
         <View style={styles.brandRow}>
           <View style={styles.logoBadge}>
-            <Radio size={20} color="#3b82f6" />
+            <Radio size={20} color={theme.colors.primary} />
           </View>
           <View>
             <Text style={styles.brandTitle}>NEARCAST</Text>
@@ -156,7 +171,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
         >
           <Compass
             size={16}
-            color={activeTab === 'rooms' ? '#3b82f6' : '#6b7280'}
+            color={activeTab === 'rooms' ? theme.colors.primary : '#6b7280'}
           />
           <Text
             style={[
@@ -174,7 +189,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
         >
           <Users
             size={16}
-            color={activeTab === 'network' ? '#3b82f6' : '#6b7280'}
+            color={activeTab === 'network' ? theme.colors.primary : '#6b7280'}
           />
           <Text
             style={[
@@ -201,8 +216,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor="#3b82f6"
-            colors={['#3b82f6']}
+            tintColor={theme.colors.primary}
+            colors={[theme.colors.primary]}
           />
         }
       >
@@ -235,12 +250,13 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                 <View style={styles.codeRow}>
                   <TextInput
                     style={styles.codeInput}
-                    placeholder="Enter 6-Digit Room Code"
+                    placeholder="Room name"
                     placeholderTextColor={theme.colors.textMuted}
                     value={inputRoomCode}
                     onChangeText={setInputRoomCode}
-                    autoCapitalize="characters"
-                    maxLength={10}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    maxLength={40}
                   />
                   <TouchableOpacity
                     style={[
@@ -269,7 +285,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                 <View style={{ flex: 1 }}>
                   <Text style={styles.hostTitle}>Host Screen Stream</Text>
                   <Text style={styles.hostSubtitle}>
-                    Cast this phone's display to PCs & viewers on LAN
+                    Create a room, then tap Cast Screen to show this phone's display to PCs & viewers on LAN
                   </Text>
                 </View>
               </View>
@@ -285,9 +301,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                 <TouchableOpacity
                   style={styles.startHostBtn}
                   onPress={() => {
-                    if (!isConnected) {
-                      connectToServer(serverUrl, userName);
-                    }
+                    if (!ensureConnected()) return;
                     const name =
                       hostRoomName.trim() ||
                       `Mobile-${Math.floor(100 + Math.random() * 900)}`;
@@ -295,7 +309,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   }}
                 >
                   <Cast size={16} color="#ffffff" />
-                  <Text style={styles.startHostBtnText}>Start Cast</Text>
+                  <Text style={styles.startHostBtnText}>Create</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -336,7 +350,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                       ) : (
                         <Radio
                           size={16}
-                          color={room.isBroadcasting ? '#10b981' : '#3b82f6'}
+                          color={room.isBroadcasting ? '#10b981' : theme.colors.primary}
                         />
                       )}
                     </View>
@@ -381,10 +395,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
 
             <View style={styles.networkInfoCard}>
               <View style={styles.networkInfoRow}>
-                <Server size={18} color="#3b82f6" />
+                <Server size={18} color={theme.colors.primary} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.networkInfoLabel}>Signaling Server</Text>
-                  <Text style={styles.networkInfoValue}>{serverUrl}</Text>
+                  <Text style={styles.networkInfoValue}>{serverUrl || 'Not set. Scan the QR code on the computer.'}</Text>
                 </View>
                 <View
                   style={[
@@ -463,8 +477,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
         onClose={() => setShowSettings(false)}
         serverUrl={serverUrl}
         onSaveServerUrl={(url) => {
-          setServerUrl(url);
-          connectToServer(url, userName);
+          connectToServer(url);
         }}
         userName={userName}
         onSaveUserName={setUserName}
@@ -477,7 +490,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
         visible={!!passwordModalRoom}
         transparent={true}
         animationType="fade"
-        onRequestClose={() => setPasswordModalRoom(null)}
+        onRequestClose={closePasswordModal}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.passwordCard}>
@@ -486,7 +499,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               <Text style={styles.passwordTitle}>Password Required</Text>
             </View>
             <Text style={styles.passwordSubtitle}>
-              This broadcast session is protected by the host.
+              {passwordRequest?.wrong
+                ? 'That password was not right. Try again.'
+                : `"${passwordModalRoom}" is protected by the host.`}
             </Text>
             <TextInput
               style={styles.passwordInput}
@@ -500,7 +515,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
             <View style={styles.passwordActions}>
               <TouchableOpacity
                 style={styles.passwordCancelBtn}
-                onPress={() => setPasswordModalRoom(null)}
+                onPress={closePasswordModal}
               >
                 <Text style={styles.passwordCancelText}>Cancel</Text>
               </TouchableOpacity>
@@ -543,9 +558,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: theme.colors.primaryTint,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: theme.colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -630,7 +645,7 @@ const styles = StyleSheet.create({
   tabItemActive: {
     backgroundColor: '#1a2035',
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: theme.colors.primaryTint,
   },
   tabText: {
     fontSize: 13,
@@ -641,7 +656,7 @@ const styles = StyleSheet.create({
     color: '#f3f4f6',
   },
   tabBadge: {
-    backgroundColor: '#3b82f6',
+    backgroundColor: theme.colors.primary,
     borderRadius: 10,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -666,7 +681,7 @@ const styles = StyleSheet.create({
   roomCountBadge: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#3b82f6',
+    color: theme.colors.primary,
   },
   actionGrid: {
     gap: 10,
@@ -678,14 +693,14 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(59, 130, 246, 0.25)',
+    borderColor: theme.colors.primaryTint,
     gap: 14,
   },
   qrIconBadge: {
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: '#3b82f6',
+    backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -731,7 +746,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: '#3b82f6',
+    backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -979,7 +994,7 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   meshBadge: {
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: theme.colors.primaryTint,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -1053,7 +1068,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#3b82f6',
+    backgroundColor: theme.colors.primary,
     alignItems: 'center',
   },
   passwordSubmitText: {

@@ -127,11 +127,11 @@ const styles = StyleSheet.create({
     height: 110,
     borderRadius: 55,
     borderWidth: 1.5,
-    borderColor: 'rgba(59, 130, 246, 0.3)',
+    borderColor: theme.colors.primaryTint,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
-    backgroundColor: 'rgba(59, 130, 246, 0.05)',
+    backgroundColor: theme.colors.primaryTint,
   },
   iconCircle: {
     width: 74,

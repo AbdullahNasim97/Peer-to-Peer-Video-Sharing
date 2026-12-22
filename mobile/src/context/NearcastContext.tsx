@@ -28,6 +28,13 @@ interface NearcastContextType {
   isMutedByHost: boolean;
   streamStats: StreamStats | null;
   isSharingScreen: boolean;
+  /** Our own stable id, used to recognise our chat messages and our row in People. */
+  selfPublicId: string | null;
+  startMuted: boolean;
+  setStartMuted: (muted: boolean) => void;
+  /** Set when the server asks for a room password. */
+  passwordRequest: { roomId: string; wrong: boolean } | null;
+  dismissPasswordRequest: () => void;
   connectToServer: (url: string, name?: string) => void;
   createRoom: (roomId?: string, password?: string) => void;
   joinRoom: (roomId: string, password?: string) => void;
@@ -45,11 +52,18 @@ const NearcastContext = createContext<NearcastContextType | null>(null);
 
 export function NearcastProvider({ children }: { children: React.ReactNode }) {
   const [serverUrl, setServerUrlState] = useState<string>(() => {
-    return mobileStorage.getItem('nearcast_server_url') || 'http://192.168.100.102:3002';
+    return mobileStorage.getItem('nearcast_server_url') || '';
   });
   const [userName, setUserNameState] = useState<string>(() => {
-    return mobileStorage.getItem('nearcast_username') || ('Mobile-' + Math.floor(1000 + Math.random() * 9000));
+    const saved = mobileStorage.getItem('nearcast_username');
+    if (saved) return saved;
+    const generated = 'Mobile-' + Math.floor(1000 + Math.random() * 9000);
+    mobileStorage.setItem('nearcast_username', generated);
+    return generated;
   });
+  const [selfPublicId, setSelfPublicId] = useState<string | null>(null);
+  const [passwordRequest, setPasswordRequest] = useState<{ roomId: string; wrong: boolean } | null>(null);
+  const [startMuted, setStartMutedState] = useState(() => mobileStorage.getItem('nearcast_start_muted') !== 'false');
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   
@@ -57,7 +71,7 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [remoteVideoStream, setRemoteVideoStream] = useState<MediaStream | null>(null);
-  const [micEnabled, setMicEnabledState] = useState<boolean>(true);
+  const [micEnabled, setMicEnabledState] = useState<boolean>(false);
   const [isMutedByHost, setIsMutedByHost] = useState<boolean>(false);
   const [streamStats, setStreamStats] = useState<StreamStats | null>(null);
   const [isSharingScreen, setIsSharingScreen] = useState<boolean>(false);
@@ -84,28 +98,57 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
 
   // Register signaling callbacks
   useEffect(() => {
+    /** Everything tied to the room we were in; the server connection stays up. */
+    const resetRoom = (message: string) => {
+      mobileStorage.removeItem('nearcast_active_room');
+      peerManager.cleanup();
+      setRoomState(null);
+      setRemoteVideoStream(null);
+      setStreamStats(null);
+      setIsSharingScreen(false);
+      setIsMutedByHost(false);
+      setMicEnabledState(false);
+      setChatMessages([]);
+      setStatus('connected');
+      setErrorMessage(message);
+    };
+
     signalingService.setCallbacks({
+      onSession: (publicId) => {
+        setSelfPublicId(publicId);
+        setStatus((s) => (s === 'in-room' || s === 'streaming' ? s : 'connected'));
+        setErrorMessage(null);
+      },
+      onConnectError: () => {
+        setStatus('error');
+        setErrorMessage('Cannot reach the Nearcast computer. Check that it is running and on the same Wi-Fi.');
+      },
+      onPasswordRequired: (data) => {
+        mobileStorage.removeItem('nearcast_active_room');
+        setPasswordRequest(data);
+      },
       onConnect: () => {
         setStatus('connected');
         setErrorMessage(null);
         const savedRoom = mobileStorage.getItem('nearcast_active_room');
         if (savedRoom) {
           console.log(`[NearcastContext] Rejoining active room from storage: ${savedRoom}`);
-          setTimeout(() => {
-            signalingService.joinRoom(savedRoom);
-          }, 300);
+          signalingService.joinRoom(savedRoom);
         }
       },
       onDisconnect: () => {
         setStatus('disconnected');
+        peerManager.cleanup();
         setRoomState(null);
         setRemoteVideoStream(null);
+        setStreamStats(null);
         setIsSharingScreen(false);
-        peerManager.cleanup();
+        setMicEnabledState(false);
       },
       onError: (err) => {
-        setErrorMessage(err.message || 'Connection error occurred');
-        setStatus('error');
+        // The connection itself is fine, so the status stays as it is.
+        if (err.message === 'Room not found') mobileStorage.removeItem('nearcast_active_room');
+        setErrorMessage(err.message || 'Something went wrong');
       },
       onLobbyState: (state) => {
         setLobbyState(state);
@@ -114,13 +157,22 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
         setRoomState(data.roomState);
         setStatus('in-room');
         setErrorMessage(null);
+        setPasswordRequest(null);
         mobileStorage.setItem('nearcast_active_room', data.roomId);
-        
-        // Acquire local mic for audio mesh
-        await peerManager.setupLocalAudio();
 
-        // Sync participants for P2P mesh
-        peerManager.syncParticipants(data.roomState.participants, signalingService.getSocketId() || '');
+        const socketId = signalingService.getSocketId() || '';
+        const me = data.roomState.participants.find((p) => p.id === socketId);
+        const micOn = data.roomState.settings.allowMic && !me?.isMutedByHost
+          && mobileStorage.getItem('nearcast_start_muted') === 'false';
+        setIsMutedByHost(!!me?.isMutedByHost);
+        setMicEnabledState(micOn);
+        peerManager.setMicEnabled(micOn);
+
+        await peerManager.setupLocalAudio();
+        // The microphone question can stay open for a while; we may have left by now.
+        if (mobileStorage.getItem('nearcast_active_room') !== data.roomId
+          || signalingService.getSocketId() !== socketId) return;
+        peerManager.syncParticipants(data.roomState.participants, socketId);
 
         // Start stats sampling if broadcaster is active
         if (data.roomState.broadcasterId) {
@@ -129,24 +181,34 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
       },
       onRoomStateUpdate: (state) => {
         setRoomState(state);
+        const me = state.participants.find((p) => p.id === signalingService.getSocketId());
+        if (me) {
+          setIsMutedByHost(me.isMutedByHost);
+          // The host can switch microphones off for the whole room.
+          if (!me.isHost && (me.isMutedByHost || !state.settings.allowMic)) {
+            peerManager.silenceMic();
+            setMicEnabledState(false);
+          }
+        }
         peerManager.syncParticipants(state.participants, signalingService.getSocketId() || '');
 
-        if (state.broadcasterId && !state.isBroadcasting) {
+        // broadcasterId is null while nobody is sharing.
+        if (!state.isBroadcasting || !state.broadcasterId) {
+          peerManager.stopStatsSampling();
+          setStreamStats(null);
           setRemoteVideoStream(null);
           setStatus('in-room');
-        } else if (state.broadcasterId && state.isBroadcasting) {
+        } else {
           peerManager.startStatsSampling(state.broadcasterId);
+          // The picture can arrive before this message does.
+          const stream = peerManager.getVideoStream(state.broadcasterId);
+          if (stream) {
+            setRemoteVideoStream(stream);
+            setStatus('streaming');
+          }
         }
       },
-      onRoomClosed: () => {
-        mobileStorage.removeItem('nearcast_active_room');
-        setRoomState(null);
-        setRemoteVideoStream(null);
-        setIsSharingScreen(false);
-        setStatus('connected');
-        peerManager.cleanup();
-        setErrorMessage('The room was closed by the host.');
-      },
+      onRoomClosed: () => resetRoom('The room was closed by the host.'),
       onChatHistory: (messages) => {
         setChatMessages(messages);
       },
@@ -160,24 +222,8 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
           setMicEnabledState(false);
         }
       },
-      onKicked: () => {
-        mobileStorage.removeItem('nearcast_active_room');
-        setRoomState(null);
-        setRemoteVideoStream(null);
-        setIsSharingScreen(false);
-        setStatus('connected');
-        peerManager.cleanup();
-        setErrorMessage('You have been kicked from the room by the host.');
-      },
-      onBanned: () => {
-        mobileStorage.removeItem('nearcast_active_room');
-        setRoomState(null);
-        setRemoteVideoStream(null);
-        setIsSharingScreen(false);
-        setStatus('connected');
-        peerManager.cleanup();
-        setErrorMessage('You are banned from joining this room.');
-      },
+      onKicked: () => resetRoom('The host removed you from the room.'),
+      onBanned: () => resetRoom('You are banned from this room.'),
       onOffer: async ({ from, offer }) => {
         await peerManager.handleOffer(from, offer);
       },
@@ -193,7 +239,15 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
   const setUserName = useCallback((name: string) => {
     setUserNameState(name);
     mobileStorage.setItem('nearcast_username', name);
+    signalingService.setName(name);
   }, []);
+
+  const setStartMuted = useCallback((muted: boolean) => {
+    setStartMutedState(muted);
+    mobileStorage.setItem('nearcast_start_muted', String(muted));
+  }, []);
+
+  const dismissPasswordRequest = useCallback(() => setPasswordRequest(null), []);
 
   const setServerUrl = useCallback((url: string) => {
     setServerUrlState(url);
@@ -201,6 +255,16 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const connectToServer = useCallback((url: string, name?: string) => {
+    if (!url.trim()) {
+      setErrorMessage('Scan the QR code shown in Nearcast on the computer, or enter its address in Settings.');
+      return;
+    }
+    // A saved room belongs to the server it was joined on.
+    if (url !== mobileStorage.getItem('nearcast_server_url')) mobileStorage.removeItem('nearcast_active_room');
+    peerManager.cleanup();
+    setRoomState(null);
+    setRemoteVideoStream(null);
+    setIsSharingScreen(false);
     setStatus('connecting');
     setErrorMessage(null);
     const chosenName = name || userName;
@@ -208,6 +272,13 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
     setServerUrl(url);
     signalingService.connect(url, chosenName);
   }, [userName, setUserName, setServerUrl]);
+
+  // Reconnect to the last computer when the app opens.
+  useEffect(() => {
+    if (serverUrl) connectToServer(serverUrl);
+    // Only once, at start-up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const createRoom = useCallback((roomId?: string, password?: string) => {
     setErrorMessage(null);
@@ -284,6 +355,11 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
         isMutedByHost,
         streamStats,
         isSharingScreen,
+        selfPublicId,
+        startMuted,
+        setStartMuted,
+        passwordRequest,
+        dismissPasswordRequest,
         connectToServer,
         createRoom,
         joinRoom,

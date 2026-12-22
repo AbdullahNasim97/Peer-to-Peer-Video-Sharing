@@ -44,6 +44,7 @@ export const ViewerScreen: React.FC = () => {
     isMutedByHost,
     chatMessages,
     sendChatMessage,
+    selfPublicId,
     userName,
     setUserName,
     streamStats,
@@ -67,7 +68,7 @@ export const ViewerScreen: React.FC = () => {
   const isBroadcasting = roomState.isBroadcasting;
   const participantCount = roomState.participants.length;
   const isMicAllowed = roomState.settings?.allowMic !== false;
-  const currentParticipant = roomState.participants.find((p) => p.name === userName);
+  const currentParticipant = roomState.participants.find((p) => p.publicId === selfPublicId);
   const isCurrentUserHost = currentParticipant?.isHost || false;
   const currentUserId = currentParticipant?.id;
 
@@ -148,7 +149,7 @@ export const ViewerScreen: React.FC = () => {
             {scaleMode === 'fit' ? (
               <Maximize2 size={16} color="#9ca3af" />
             ) : (
-              <Minimize2 size={16} color="#3b82f6" />
+              <Minimize2 size={16} color={theme.colors.primary} />
             )}
           </TouchableOpacity>
 
@@ -197,7 +198,9 @@ export const ViewerScreen: React.FC = () => {
             style={[
               styles.controlBtn,
               isSharingScreen ? styles.btnCastActive : styles.btnInactive,
+              !isCurrentUserHost && styles.btnDisabled,
             ]}
+            disabled={!isCurrentUserHost}
             onPress={() => {
               if (isSharingScreen) {
                 stopScreenShare();
@@ -225,7 +228,7 @@ export const ViewerScreen: React.FC = () => {
             activeOpacity={0.7}
           >
             <View style={styles.iconBadgeWrapper}>
-              <Users size={20} color={showPeers ? '#3b82f6' : '#9ca3af'} />
+              <Users size={20} color={showPeers ? theme.colors.primary : '#9ca3af'} />
               {participantCount > 0 && (
                 <View style={styles.countBadge}>
                   <Text style={styles.countBadgeText}>{participantCount}</Text>
@@ -249,7 +252,7 @@ export const ViewerScreen: React.FC = () => {
             activeOpacity={0.7}
           >
             <View style={styles.iconBadgeWrapper}>
-              <MessageSquare size={20} color={showChat ? '#3b82f6' : '#9ca3af'} />
+              <MessageSquare size={20} color={showChat ? theme.colors.primary : '#9ca3af'} />
               {chatMessages.length > 0 && (
                 <View style={styles.countBadge}>
                   <Text style={styles.countBadgeText}>{chatMessages.length}</Text>
@@ -272,7 +275,7 @@ export const ViewerScreen: React.FC = () => {
             onPress={() => setShowStats(!showStats)}
             activeOpacity={0.7}
           >
-            <Activity size={20} color={showStats ? '#3b82f6' : '#9ca3af'} />
+            <Activity size={20} color={showStats ? theme.colors.primary : '#9ca3af'} />
             <Text
               style={[
                 styles.controlBtnText,
@@ -301,7 +304,7 @@ export const ViewerScreen: React.FC = () => {
         onClose={() => setShowChat(false)}
         messages={chatMessages}
         onSendMessage={sendChatMessage}
-        currentUserName={userName}
+        selfPublicId={selfPublicId}
       />
 
       {/* Settings Modal */}
@@ -310,12 +313,11 @@ export const ViewerScreen: React.FC = () => {
         onClose={() => setShowSettings(false)}
         serverUrl={serverUrl}
         onSaveServerUrl={(url) => {
-          setServerUrl(url);
-          connectToServer(url, userName);
+          connectToServer(url);
         }}
         userName={userName}
         onSaveUserName={setUserName}
-        isConnected={status === 'connected'}
+        isConnected={status === 'connected' || status === 'in-room' || status === 'streaming'}
         onReconnect={() => connectToServer(serverUrl, userName)}
       />
     </View>
@@ -384,8 +386,8 @@ const styles = StyleSheet.create({
   roleTag: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#3b82f6',
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    color: theme.colors.primary,
+    backgroundColor: theme.colors.primaryTint,
     paddingHorizontal: 5,
     paddingVertical: 2,
     borderRadius: 4,
@@ -460,7 +462,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   btnActive: {
-    backgroundColor: 'rgba(59, 130, 246, 0.18)',
+    backgroundColor: theme.colors.primaryTint,
   },
   btnCastActive: {
     backgroundColor: 'rgba(16, 185, 129, 0.18)',
@@ -480,7 +482,7 @@ const styles = StyleSheet.create({
     color: '#9ca3af',
   },
   textPrimary: {
-    color: '#3b82f6',
+    color: theme.colors.primary,
   },
   iconBadgeWrapper: {
     position: 'relative',
@@ -489,7 +491,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -5,
     right: -8,
-    backgroundColor: '#3b82f6',
+    backgroundColor: theme.colors.primary,
     borderRadius: 8,
     paddingHorizontal: 4,
     paddingVertical: 1,

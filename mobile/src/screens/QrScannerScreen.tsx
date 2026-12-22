@@ -47,16 +47,16 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
     try {
       if (data.startsWith('http://') || data.startsWith('https://')) {
         const parsed = new URL(data);
-        // By default, backend signaling is on port 3001
-        const port = parsed.port === '5173' ? '3001' : parsed.port || '3001';
-        serverUrl = `${parsed.protocol}//${parsed.hostname}:${port}`;
-        
-        const roomParam = parsed.searchParams.get('room');
-        if (roomParam) {
-          roomId = roomParam;
-        }
-      } else if (data.includes(':')) {
-        // e.g. 192.168.1.50:3001
+        // The app talks to the plain HTTP port: phones reject the self-signed HTTPS
+        // certificate, and 5173 is only the development page.
+        const webPort = parsed.protocol === 'https:' || ['', '3001', '5173'].includes(parsed.port);
+        serverUrl = `http://${parsed.hostname}:${webPort ? '3002' : parsed.port}`;
+
+        // Room links look like http://<computer>:3002/#Room%20Name
+        const room = data.split('#')[1] || parsed.searchParams.get('room');
+        if (room) roomId = decodeURIComponent(room);
+      } else if (/^[\w.-]+:\d+$/.test(data)) {
+        // e.g. 192.168.1.50:3002
         serverUrl = `http://${data}`;
       } else {
         // Raw room code

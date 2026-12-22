@@ -57,3 +57,4 @@ api-token
 /app-debug.apk
 /fluxcast-dev-client.apk
 /nearcast-dev-client.apk
+dist-electron/

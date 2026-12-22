@@ -10,6 +10,10 @@ export type SignalingCallbacks = {
   onConnect?: () => void;
   onDisconnect?: (reason: string) => void;
   onError?: (err: { message: string }) => void;
+  /** The server could not be reached. */
+  onConnectError?: () => void;
+  onSession?: (publicId: string) => void;
+  onPasswordRequired?: (data: { roomId: string; wrong: boolean }) => void;
   onLobbyState?: (state: LobbyState) => void;
   onLobbyChatHistory?: (messages: ChatMessage[]) => void;
   onLobbyChatMessage?: (message: ChatMessage) => void;
@@ -33,6 +37,9 @@ class SignalingService {
   private sessionToken: string = '';
   private userName: string = 'Mobile User';
   private callbacks: SignalingCallbacks = {};
+  /** The server ignores room requests until it has issued a session. */
+  private sessionReady = false;
+  private pendingRoomRequest: (() => void) | null = null;
 
   constructor() {
     this.sessionToken = mobileStorage.getItem('nearcast_session') || '';
@@ -59,9 +66,9 @@ class SignalingService {
   }
 
   public connect(serverUrl: string, userName: string) {
-    if (this.socket) {
-      this.disconnect();
-    }
+    const pending = this.pendingRoomRequest; // e.g. a room from a scanned QR code
+    this.disconnect();
+    this.pendingRoomRequest = pending;
 
     // Format URL properly: ensure http/https prefix
     let formattedUrl = serverUrl.trim();
@@ -77,9 +84,8 @@ class SignalingService {
     this.socket = io(formattedUrl, {
       transports: ['websocket', 'polling'],
       timeout: 10000,
-      reconnectionAttempts: 5,
       reconnectionDelay: 1000,
-      rejectUnauthorized: false, // Allow self-signed certs over LAN
+      reconnectionDelayMax: 5000,
     });
 
     this.socket.on('connect', () => {
@@ -88,16 +94,28 @@ class SignalingService {
         name: this.userName,
         sessionToken: this.sessionToken,
       });
-      this.callbacks.onConnect?.();
     });
 
-    this.socket.on('session', ({ token }: { token: string }) => {
+    this.socket.on('connect_error', () => this.callbacks.onConnectError?.());
+
+    this.socket.on('session', ({ token, publicId }: { token: string; publicId: string }) => {
       this.sessionToken = token;
+      this.sessionReady = true;
       mobileStorage.setItem('nearcast_session', token);
+      this.callbacks.onSession?.(publicId);
+      const request = this.pendingRoomRequest;
+      this.pendingRoomRequest = null;
+      if (request) request();
+      else this.callbacks.onConnect?.();
+    });
+
+    this.socket.on('password-required', (data: { roomId: string; wrong: boolean }) => {
+      this.callbacks.onPasswordRequired?.(data);
     });
 
     this.socket.on('disconnect', (reason) => {
       console.log(`[Signaling] Disconnected: ${reason}`);
+      this.sessionReady = false;
       this.callbacks.onDisconnect?.(reason);
     });
 
@@ -166,10 +184,21 @@ class SignalingService {
     });
   }
 
+  /** Changes the name others see, straight away when connected. */
+  public setName(name: string) {
+    this.userName = name;
+    if (this.sessionReady) this.socket?.emit('set-name', { name, sessionToken: this.sessionToken });
+  }
+
+  /** Sends a room request now, or as soon as the server has issued a session. */
+  private requestRoom(event: 'create-room' | 'join-room', roomId?: string, password?: string) {
+    const send = () => this.socket?.emit(event, { roomId, password });
+    if (this.sessionReady) send();
+    else this.pendingRoomRequest = send;
+  }
+
   public createRoom(roomId?: string, password?: string) {
-    if (!this.socket) return;
-    console.log(`[Signaling] Emitting create-room: ${roomId}`);
-    this.socket.emit('create-room', { roomId, password });
+    this.requestRoom('create-room', roomId, password);
   }
 
   public setBroadcastState(isBroadcasting: boolean) {
@@ -179,9 +208,7 @@ class SignalingService {
   }
 
   public joinRoom(roomId: string, password?: string) {
-    if (!this.socket) return;
-    console.log(`[Signaling] Emitting join-room: ${roomId}`);
-    this.socket.emit('join-room', { roomId, password });
+    this.requestRoom('join-room', roomId, password);
   }
 
   public leaveRoom() {
@@ -192,10 +219,7 @@ class SignalingService {
 
   public sendChatMessage(text: string) {
     if (!this.socket) return;
-    this.socket.emit('chat-message', {
-      text,
-      from: this.userName,
-    });
+    this.socket.emit('chat-message', { text });
   }
 
   public toggleMic(enabled: boolean) {
@@ -219,6 +243,8 @@ class SignalingService {
   }
 
   public disconnect() {
+    this.sessionReady = false;
+    this.pendingRoomRequest = null;
     if (this.socket) {
       this.socket.removeAllListeners();
       this.socket.disconnect();

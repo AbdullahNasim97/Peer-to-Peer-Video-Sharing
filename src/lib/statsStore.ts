@@ -23,7 +23,7 @@ class StatsStore {
   };
   private listeners: Set<StatsListener> = new Set();
   private pollInterval: number | null = null;
-  private prevStatsRef = { current: {} as Record<string, any> };
+  private prevStatsRef = { current: {} as Parameters<typeof parseStats>[3]['current'] };
 
   private constructor() {}
 

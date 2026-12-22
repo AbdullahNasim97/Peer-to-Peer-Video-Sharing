@@ -22,7 +22,7 @@ interface ChatModalProps {
   visible: boolean;
   onClose: () => void;
   messages: ChatMessage[];
-  currentUserName: string;
+  selfPublicId: string | null;
   onSendMessage: (text: string) => void;
 }
 
@@ -30,7 +30,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   visible,
   onClose,
   messages,
-  currentUserName,
+  selfPublicId,
   onSendMessage,
 }) => {
   const [inputText, setInputText] = useState('');
@@ -51,7 +51,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   };
 
   const renderItem = ({ item }: { item: ChatMessage }) => {
-    const isMe = item.from === currentUserName;
+    const isMe = item.senderId === selfPublicId;
     const time = new Date(item.timestamp).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',

@@ -6,8 +6,9 @@ export type ScaleMode = 'fit' | 'fill' | 'stretch';
 
 export interface RoomParticipant {
   id: string;
+  /** Stable, shareable id; stays the same when this person reconnects. */
+  publicId: string;
   name: string;
-  fingerprint?: string | null;
   isHost: boolean;
   micEnabled: boolean;
   isMutedByHost: boolean;
@@ -34,7 +35,8 @@ export interface ChatMessage {
   from: string;
   text: string;
   timestamp: number;
-  fromId: string;
+  /** publicId of the sender. */
+  senderId: string;
 }
 
 export interface StreamStats {
@@ -52,7 +54,6 @@ export interface PublicRoomSummary {
   participantsCount: number;
   isLocked: boolean;
   isBroadcasting: boolean;
-  broadcasterId: string | null;
 }
 
 export interface LobbyState {
@@ -61,6 +62,8 @@ export interface LobbyState {
     id: string;
     name: string;
     status: 'online' | 'offline';
+    inRoom: boolean;
+    /** null when the room is locked. */
     roomId: string | null;
   }[];
 }

@@ -3,6 +3,7 @@
 @import '@fontsource-variable/jetbrains-mono/wght.css';
 
 :root {
+  color-scheme: dark;
   --font-sans: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, monospace;
 
@@ -247,6 +248,7 @@
 }
 
 [data-theme='minimal'] {
+  color-scheme: light;
   --bg-canvas: #faf9f7;
   --bg-surface: #ffffff;
   --bg-elevated: #f3f2ef;

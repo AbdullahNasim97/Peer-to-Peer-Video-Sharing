@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: theme.colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     maxWidth: 160,
   },
   youBadge: {
-    backgroundColor: 'rgba(59, 130, 246, 0.2)',
+    backgroundColor: theme.colors.primaryTint,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,

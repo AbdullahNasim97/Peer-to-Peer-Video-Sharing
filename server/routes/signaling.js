@@ -421,6 +421,9 @@ export function createSignaling(io, options = {}) {
       for (const key of ['allowMic', 'allowChatLinks']) {
         if (typeof data[key] === 'boolean') room.settings[key] = data[key];
       }
+      if (!room.settings.allowMic) {
+        for (const p of room.participants) if (p.token !== room.hostToken) p.micEnabled = false;
+      }
       emitRoomState(room);
     });
 

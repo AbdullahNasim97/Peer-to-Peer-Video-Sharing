@@ -30,7 +30,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const currentTheme = themePresets[themeId] || themePresets.cobalt;
+  const currentTheme = themePresets[themeId] || themePresets.nearcast;
   const availableThemes = Object.values(themePresets);
 
   return (

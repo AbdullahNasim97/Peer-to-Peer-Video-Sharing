@@ -284,6 +284,20 @@ test('lifting a host mute does not switch the viewer mic on', async () => {
   assert.equal(state.participants.find((p) => !p.isHost).micEnabled, false);
 });
 
+test('turning viewer mics off switches them off for everyone but the host', async () => {
+  const host = await client('H');
+  const viewer = await client('V');
+  await createRoom(host, 'mics-off');
+  await join(viewer, 'mics-off');
+  host.emit('toggle-mic', true);
+  viewer.emit('toggle-mic', true);
+  await next(host, 'room-state-update', (s) => s.participants.length === 2 && s.participants.every((p) => p.micEnabled));
+  host.emit('update-room-settings', { allowMic: false });
+  const state = await next(host, 'room-state-update', (s) => !s.settings.allowMic);
+  assert.equal(state.participants.find((p) => p.isHost).micEnabled, true);
+  assert.equal(state.participants.find((p) => !p.isHost).micEnabled, false);
+});
+
 test('the lobby never exposes connection ids or who is in a locked room', async () => {
   const host = await client('LockedHost');
   await createRoom(host, 'Lobby Locked', 'pw');

@@ -75,11 +75,25 @@ npm run start-all
 npm run build
 npm run server        # https://<IP>:3001 and http://<IP>:3002
 
-# Desktop app (Electron)
+# Desktop app (Electron), development
 npm run electron:dev
 
-# Server integration tests (start their own server on a random port)
-npm test
+# Desktop app for Windows: writes "dist-electron/Nearcast <version>.exe".
+# It runs its own server; do not start `npm run server` as well.
+npm run electron:build
+```
+
+If `electron:build` stops with "Cannot create symbolic link", turn on Windows
+Developer Mode (Settings > For developers) or run it once as administrator.
+electron-builder needs that to unpack its tools.
+
+### ✅ Tests
+
+```bash
+npm test               # server and settings
+npm run test:e2e       # two browser tabs with a real WebRTC share (needs npm run build)
+npm run test:phone     # the phone app's connection code against the web app
+npm run test:desktop   # the packaged Windows app with a real screen share
 ```
 
 Ports can be changed with `PORT` (HTTPS) and `HTTP_PORT`. Phones need the **https** address if they want to use the microphone; browsers only allow the mic on secure pages.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -25,6 +25,7 @@ import {
   Palette,
   Check,
 } from 'lucide-react-native';
+import { useNearcast } from '../context/NearcastContext';
 import { useTheme } from '../context/ThemeContext';
 import { theme } from '../styles/theme';
 
@@ -52,8 +53,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const { theme: activeTheme, themeId, setTheme, availableThemes } = useTheme();
   const [tempUrl, setTempUrl] = useState(serverUrl);
   const [tempName, setTempName] = useState(userName);
-  const [highFpsMode, setHighFpsMode] = useState(false);
-  const [startMuted, setStartMuted] = useState(false);
+  const { startMuted, setStartMuted } = useNearcast();
+
+  // Show the current values each time it opens (a QR scan may have changed them).
+  useEffect(() => {
+    if (!visible) return;
+    setTempUrl(serverUrl);
+    setTempName(userName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
   const handleSave = () => {
     const trimmedUrl = tempUrl.trim();
@@ -64,21 +72,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       return;
     }
 
-    onSaveServerUrl(trimmedUrl);
-    if (trimmedName) {
-      onSaveUserName(trimmedName);
-    }
+    if (trimmedName && trimmedName !== userName) onSaveUserName(trimmedName);
+    // Reconnecting drops the current room, so only do it for a new address.
+    if (trimmedUrl !== serverUrl || !isConnected) onSaveServerUrl(trimmedUrl);
     onClose();
   };
 
   const handlePreset = (port: number, protocol: 'http' | 'https') => {
-    try {
-      const parsed = new URL(tempUrl);
-      const host = parsed.hostname || '192.168.100.102';
-      setTempUrl(`${protocol}://${host}:${port}`);
-    } catch {
-      setTempUrl(`${protocol}://192.168.100.102:${port}`);
+    const host = tempUrl.trim().replace(/^https?:\/\//i, '').split(/[:/]/)[0];
+    if (!host) {
+      Alert.alert('Address needed', "Type the computer's address first, for example 192.168.1.20.");
+      return;
     }
+    setTempUrl(`${protocol}://${host}:${port}`);
   };
 
   return (
@@ -173,7 +179,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       style={styles.textInput}
                       value={tempUrl}
                       onChangeText={setTempUrl}
-                      placeholder="http://192.168.100.102:3002"
+                      placeholder="http://192.168.1.20:3002"
                       placeholderTextColor={theme.colors.textMuted}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -194,7 +200,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     style={[styles.presetChip, tempUrl.includes(':3001') && styles.presetChipActive]}
                     onPress={() => handlePreset(3001, 'https')}
                   >
-                    <Text style={styles.presetText}>HTTPS Port 3001 (SSL)</Text>
+                    <Text style={styles.presetText}>HTTPS Port 3001</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -224,22 +230,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Text style={styles.sectionHeader}>STREAMING PREFERENCES</Text>
               <View style={styles.card}>
                 <View style={styles.toggleRow}>
-                  <View style={styles.toggleLeft}>
-                    <Tv size={16} color="#a855f7" />
-                    <View>
-                      <Text style={styles.toggleTitle}>High-Framerate Mode (60 FPS)</Text>
-                      <Text style={styles.toggleDesc}>Smoother screen share on fast LANs</Text>
-                    </View>
-                  </View>
-                  <Switch
-                    value={highFpsMode}
-                    onValueChange={setHighFpsMode}
-                    thumbColor={highFpsMode ? '#3b82f6' : '#6b7280'}
-                    trackColor={{ false: '#23293f', true: 'rgba(59, 130, 246, 0.4)' }}
-                  />
-                </View>
-
-                <View style={[styles.toggleRow, { borderTopWidth: 1, borderTopColor: theme.colors.border }]}>
                   <View style={styles.toggleLeft}>
                     <Volume2 size={16} color="#10b981" />
                     <View>
@@ -327,7 +317,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 8,
-    backgroundColor: 'rgba(59, 130, 246, 0.15)',
+    backgroundColor: theme.colors.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -408,7 +398,7 @@ const styles = StyleSheet.create({
   },
   presetChipActive: {
     borderColor: theme.colors.primary,
-    backgroundColor: 'rgba(59, 130, 246, 0.12)',
+    backgroundColor: theme.colors.primaryTint,
   },
   presetText: {
     fontSize: 12,
