@@ -283,3 +283,58 @@ test('lifting a host mute does not switch the viewer mic on', async () => {
   const state = await lifted;
   assert.equal(state.participants.find((p) => !p.isHost).micEnabled, false);
 });
+
+test('the lobby never exposes connection ids or who is in a locked room', async () => {
+  const host = await client('LockedHost');
+  await createRoom(host, 'Lobby Locked', 'pw');
+  const open = await client('OpenHost');
+  await createRoom(open, 'Lobby Open');
+  const watcher = await client('Watcher');
+  const state = await next(watcher, 'lobby-state', (s) =>
+    s.onlineUsers.some((u) => u.name === 'Watcher') && s.onlineUsers.some((u) => u.name === 'OpenHost'));
+  const user = (name) => state.onlineUsers.find((u) => u.name === name);
+  assert.equal(user('LockedHost').roomId, null);
+  assert.equal(user('LockedHost').inRoom, true);
+  assert.equal(user('OpenHost').roomId, 'Lobby Open');
+  const raw = JSON.stringify(state);
+  for (const s of [host, open, watcher]) {
+    assert.ok(!raw.includes(s.id), 'socket id leaked');
+    assert.ok(!raw.includes(s.token), 'session token leaked');
+  }
+});
+
+test('an invite sent to a public id reaches that person only', async () => {
+  const host = await client('Inviter');
+  await createRoom(host, 'Invite Room');
+  const guest = await client('Guest');
+  const other = await client('Other');
+  const otherLog = record(other);
+  const state = await next(host, 'lobby-state', (s) => s.onlineUsers.some((u) => u.name === 'Guest'));
+  const invited = next(guest, 'invite-received');
+  host.emit('invite-user', state.onlineUsers.find((u) => u.name === 'Guest').id);
+  assert.equal((await invited).roomId, 'Invite Room');
+  assert.ok(!otherLog.some((e) => e.event === 'invite-received'));
+});
+
+test('your own messages are still yours after a reconnect', async () => {
+  const s = connect(url, { transports: ['websocket'], forceNew: true, reconnection: false });
+  sockets.push(s);
+  await next(s, 'connect');
+  const first = next(s, 'session');
+  s.emit('set-name', { name: 'Chatty' });
+  const { token, publicId } = await first;
+  await createRoom(s, 'Chat Identity');
+  const sent = next(s, 'chat-message');
+  s.emit('chat-message', { text: 'hello' });
+  assert.equal((await sent).senderId, publicId);
+  s.close();
+  await wait(50);
+  const again = connect(url, { transports: ['websocket'], forceNew: true, reconnection: false });
+  sockets.push(again);
+  await next(again, 'connect');
+  const session = next(again, 'session');
+  const history = next(again, 'chat-history');
+  again.emit('set-name', { name: 'Chatty', sessionToken: token });
+  assert.equal((await session).publicId, publicId);
+  assert.equal((await history)[0].senderId, publicId);
+});

@@ -12,14 +12,17 @@
     "electron:dev": "concurrently \"npm run server\" \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:build": "tsc -b && vite build && electron-builder",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
+    "lint": "eslint src vite.config.ts --cache --cache-location node_modules/.cache/eslint/",
     "preview": "vite preview",
     "mobile:start": "npm --prefix mobile run start",
     "mobile:android": "npm --prefix mobile run android",
     "mobile:ios": "npm --prefix mobile run ios",
-    "test": "node --test --test-isolation=none tests/signaling.test.mjs"
+    "test": "node --test --test-isolation=none tests/signaling.test.mjs tests/config.test.mjs",
+    "test:e2e": "node tests/browser.e2e.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@yudiel/react-qr-scanner": "^2.5.1",
     "cors": "^2.8.6",

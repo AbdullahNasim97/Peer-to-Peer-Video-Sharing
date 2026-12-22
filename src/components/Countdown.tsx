@@ -12,7 +12,7 @@ interface CountdownProps {
  * Calls `onComplete` when expired.
  */
 export function Countdown({ expiry, onComplete }: CountdownProps) {
-  const [timeLeft, setTimeLeft] = useState(Math.max(0, Math.round((expiry - Date.now()) / 1000)));
+  const [timeLeft, setTimeLeft] = useState(() => Math.max(0, Math.round((expiry - Date.now()) / 1000)));
 
   useEffect(() => {
     if (timeLeft <= 0) {

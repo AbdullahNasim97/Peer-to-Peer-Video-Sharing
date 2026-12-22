@@ -1,8 +1,8 @@
-import { Scanner } from '@yudiel/react-qr-scanner';
+import { Scanner, type IDetectedBarcode } from '@yudiel/react-qr-scanner';
 import { X } from 'lucide-react';
 
 interface QrScannerModalProps {
-  onScan: (results: any[]) => void;
+  onScan: (results: IDetectedBarcode[]) => void;
   onClose: () => void;
 }
 
@@ -15,7 +15,7 @@ export function QrScannerModal({ onScan, onClose }: QrScannerModalProps) {
       <div className="scanner-container">
         <Scanner
           onScan={onScan}
-          onError={(err: any) => console.error('[QR Scanner]', err)}
+          onError={(err) => console.error('[QR Scanner]', err)}
           styles={{ container: { width: '100%', height: '100%' } }}
         />
       </div>

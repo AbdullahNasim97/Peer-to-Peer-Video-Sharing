@@ -1,8 +1,7 @@
 import { ChatPanel } from './ChatPanel';
 import { LiveGraph } from './LiveGraph';
 import { formatBitrate } from '../utils/format';
-import type { ChatMessage } from './ChatPanel';
-import type { StatsHistory } from '../types';
+import type { ChatMessage, StatsHistory } from '../types';
 import { useStreamStats } from '../lib/statsStore';
 
 interface StreamSidebarProps {

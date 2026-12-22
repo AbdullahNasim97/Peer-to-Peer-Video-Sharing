@@ -1,13 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Send, ExternalLink } from 'lucide-react';
 
-export interface ChatMessage {
-  from: string;
-  text: string;
-  timestamp: number;
-  fromId?: string;
-  isSelf?: boolean;
-}
+import type { ChatMessage } from '../types';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
@@ -19,22 +13,17 @@ interface ChatPanelProps {
 }
 
 function LinkPreview({ url }: { url: string }) {
-  try {
-    const domain = new URL(url).hostname;
-    return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="link-preview-card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '24px', height: '24px', background: 'rgba(255,255,255,0.08)', borderRadius: '6px', flexShrink: 0 }}>
-          <ExternalLink size={13} color="var(--accent-color)" />
-        </div>
-        <div className="link-preview-info">
-          <span className="link-preview-domain">{domain}</span>
-          <span className="link-preview-url">{url}</span>
-        </div>
-      </a>
-    );
-  } catch (e) {
-    return <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
-  }
+  const domain = URL.canParse(url) ? new URL(url).hostname : null;
+  if (!domain) return <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="link-preview-card">
+      <span className="link-preview-icon"><ExternalLink size={13} /></span>
+      <div className="link-preview-info">
+        <span className="link-preview-domain">{domain}</span>
+        <span className="link-preview-url">{url}</span>
+      </div>
+    </a>
+  );
 }
 
 export function ChatPanel({ messages, onSend, allowLinks = true, heading = 'Room Chat' }: ChatPanelProps) {
@@ -107,20 +96,18 @@ export function ChatPanel({ messages, onSend, allowLinks = true, heading = 'Room
     <div className="chat-panel">
       {heading && (
         <div className="chat-header">
-          <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', fontWeight: 600 }}>
-            {heading}
-          </span>
+          <span className="chat-heading">{heading}</span>
         </div>
       )}
 
       <div className="chat-messages" ref={listRef}>
         {messages.length === 0 && (
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', textAlign: 'center', marginTop: '2rem' }}>
+          <p className="chat-empty">
             No messages yet. Say hi!
           </p>
         )}
         {messages.map((msg, i) => (
-          <div key={`${msg.timestamp}-${msg.fromId || msg.from}-${i}`} className={`chat-bubble ${msg.isSelf ? 'self' : 'other'}`}>
+          <div key={`${msg.timestamp}-${msg.senderId || msg.from}-${i}`} className={`chat-bubble ${msg.isSelf ? 'self' : 'other'}`}>
             <div className="chat-bubble-header">
               <span className="chat-sender">{msg.isSelf ? 'You' : msg.from}</span>
               <span className="chat-time">{formatTime(msg.timestamp)}</span>
@@ -136,6 +123,7 @@ export function ChatPanel({ messages, onSend, allowLinks = true, heading = 'Room
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          maxLength={500}
           placeholder="Type a message…"
           className="chat-input"
           aria-label="Message"

@@ -3,8 +3,18 @@
 export type Role = 'selection' | 'lobby' | 'room';
 export type ScaleMode = 'fit' | 'fill' | 'stretch';
 
+export interface ChatMessage {
+  from: string;
+  text: string;
+  timestamp: number;
+  /** The sender's public id (stable across reconnects). */
+  senderId?: string;
+  isSelf?: boolean;
+}
+
 export interface RoomParticipant {
   id: string;
+  publicId: string;
   name: string;
   isHost: boolean;
   micEnabled: boolean;

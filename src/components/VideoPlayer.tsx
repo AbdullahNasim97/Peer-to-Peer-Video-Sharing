@@ -24,6 +24,8 @@ interface VideoPlayerProps {
   isStartingBroadcast?: boolean;
   isAudioMuted?: boolean;
   onToggleAudioMute?: () => void;
+  /** The browser refused to play with sound; the video now plays muted. */
+  onAutoplayBlocked?: () => void;
 }
 
 const CONTAINER_ID = 'video-container';
@@ -33,7 +35,7 @@ function DockResolution({ fallbackRes }: { fallbackRes?: string }) {
   const res = fallbackRes || stats?.res;
   if (!res || res === '0x0') return null;
   return (
-    <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>
+    <span className="dock-res">
       {res}
     </span>
   );
@@ -58,6 +60,7 @@ export function VideoPlayer({
   isStartingBroadcast = false,
   isAudioMuted = false,
   onToggleAudioMute,
+  onAutoplayBlocked,
 }: VideoPlayerProps) {
   const { toggleFullscreen } = useFullscreen(CONTAINER_ID);
 
@@ -74,14 +77,14 @@ export function VideoPlayer({
       video.play().catch((err) => {
         if (!muted && err.name === 'NotAllowedError') {
           video.muted = true;
-          onToggleAudioMute?.();
+          onAutoplayBlocked?.();
           video.play().catch(() => {});
         }
       });
     } else {
       video.srcObject = null;
     }
-  }, [stream, hasStream, muted, onToggleAudioMute]);
+  }, [videoRef, stream, hasStream, muted, onAutoplayBlocked]);
 
   const scaleTitles: Record<ScaleMode, string> = {
     fit: 'Scale: Fit to Screen',
@@ -95,7 +98,6 @@ export function VideoPlayer({
     <div
       className={`video-placeholder ${hasStream ? 'active-video' : ''}`}
       id={CONTAINER_ID}
-      style={{ border: hasStream ? 'none' : undefined }}
     >
       {hasStream ? (
         <div
@@ -142,33 +144,33 @@ export function VideoPlayer({
               title="Click to unmute live stream audio"
             >
               <VolumeX size={15} color="var(--brand-light)" />
-              <span>Audio Muted (Browser Autoplay) • Click to Listen</span>
+              <span>Sound is off. Click to listen</span>
             </div>
           )}
 
           {/* Anchored Controller Dock */}
           <div className="player-controls">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 6px' }}>
-              <span className="badge badge-live" style={{ fontSize: '0.65rem' }}>
+            <div className="dock-status">
+              <span className="badge badge-live">
                 {isHost ? 'BROADCASTING' : 'STREAM'}
               </span>
               <DockResolution fallbackRes={stats?.res} />
             </div>
 
-            <div style={{ width: '1px', height: '16px', background: 'var(--border-default)', margin: '0 2px' }} />
+            <span className="dock-divider" />
 
-            <button className="btn btn-icon" title={scaleTitles[scaleMode]} onClick={onScaleCycle}>
+            <button className="btn btn-icon" title={scaleTitles[scaleMode]} aria-label={scaleTitles[scaleMode]} onClick={onScaleCycle}>
               <ScaleIcon size={16} />
             </button>
             <button 
               className="btn btn-icon" 
-              title="Toggle Stats HUD (Parsec telemetry overlay)" 
+              title="Show stream statistics"
+              aria-pressed={showStats}
               onClick={onToggleStats}
-              style={{ color: showStats ? 'var(--live)' : 'inherit' }}
             >
               <BarChart2 size={16} />
             </button>
-            <button className="btn btn-icon" title="Toggle Fullscreen" onClick={toggleFullscreen}>
+            <button className="btn btn-icon" title="Full screen" aria-label="Full screen" onClick={toggleFullscreen}>
               <Maximize2 size={16} />
             </button>
           </div>
@@ -197,7 +199,6 @@ export function VideoPlayer({
           {isHost ? (
             <button
               className="btn btn-primary"
-              style={{ marginTop: '4px' }}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!isStartingBroadcast) {
@@ -210,7 +211,7 @@ export function VideoPlayer({
               <span>{isStartingBroadcast ? 'Opening Picker...' : 'Select Screen to Share'}</span>
             </button>
           ) : (
-            <div className="spinner" style={{ marginTop: '4px' }} role="status" aria-label="Waiting for the host" />
+            <div className="spinner" role="status" aria-label="Waiting for the host" />
           )}
         </div>
       )}

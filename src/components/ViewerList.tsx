@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { Mic, MicOff, VolumeX, Volume2, UserX, Ban, UserPlus, Check, Crown } from 'lucide-react';
 import type { RoomParticipant } from '../types';
+import type { LobbyUser } from '../context/SignalingContext';
+import { displayName } from '../utils/format';
 import { InputDialogModal } from './InputDialogModal';
-
-interface LobbyUser {
-  id: string;
-  name: string;
-}
 
 interface ViewerListProps {
   participants: RoomParticipant[];
@@ -17,6 +14,7 @@ interface ViewerListProps {
   onlineLobbyUsers?: LobbyUser[];
   onInviteUser?: (id: string) => void;
   selfId: string | null;
+  selfPublicId: string | null;
 }
 
 /** Stable hue per name, so each person keeps the same avatar colour on every device. */
@@ -56,13 +54,14 @@ export function ViewerList({
   onInviteUser,
   onlineLobbyUsers = [],
   selfId,
+  selfPublicId,
 }: ViewerListProps) {
   const [banModal, setBanModal] = useState<{ isOpen: boolean; targetId: string; name: string } | null>(null);
   const [invited, setInvited] = useState<Set<string>>(() => new Set());
 
   const invitableUsers = onlineLobbyUsers.filter(
-    (u) => u.id !== selfId && !participants.some((p) => p.id === u.id)
-  );
+    (u) => u.id !== selfPublicId && !participants.some((p) => p.publicId === u.id)
+  ).map((u) => ({ ...u, name: displayName(u) }));
 
   // Host first, then you, then everyone else in join order
   const sorted = [...participants].sort((a, b) => {
@@ -100,10 +99,10 @@ export function ViewerList({
                   {p.isHost && (
                     <span className="role-chip role-host">
                       <Crown size={10} aria-hidden="true" />
-                      Host
+                      {isSelf ? 'Host · You' : 'Host'}
                     </span>
                   )}
-                  {isSelf && <span className="role-chip">You</span>}
+                  {isSelf && !p.isHost && <span className="role-chip">You</span>}
                 </div>
                 <span className={`participant-status ${p.isMutedByHost ? 'is-danger' : isTransmitting ? 'is-live' : ''}`}>
                   {isOffline ? null : isTransmitting ? <Mic size={11} aria-hidden="true" /> : <MicOff size={11} aria-hidden="true" />}

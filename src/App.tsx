@@ -17,13 +17,16 @@ import type { Role } from './types';
 import { readStoredName, readHashRoom, saveName } from './lib/storage';
 import './App.css';
 
+/** The server cuts display names to this length. */
+const NAME_MAX = 24;
+
 export default function App() {
   // ── Persistence & Identity ───────────────────────────────────────────────
   const [storedName] = useState(() => readStoredName());
   const [viewerName, setViewerName] = useState(storedName || generateDeviceName());
 
   // A room link (#room) or a saved name skips the first-run screen.
-  const [role, setRole] = useState<Role>(() => (readHashRoom() || storedName ? 'lobby' : 'selection'));
+  const [screen, setScreen] = useState<'selection' | 'lobby'>(() => (readHashRoom() || storedName ? 'lobby' : 'selection'));
 
   // ── UI Modal State ───────────────────────────────────────────────────────
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -38,6 +41,7 @@ export default function App() {
   const { 
     socket,
     sessionReady,
+    selfPublicId,
     lobbyState,
     invitation, 
     setInvitation, 
@@ -51,6 +55,7 @@ export default function App() {
     joinRoom,
     leaveRoom, 
     banInfo,
+    clearBan,
     sourcePicker,
     passwordPrompt,
     clearPasswordPrompt,
@@ -63,6 +68,17 @@ export default function App() {
   // the server resumes this tab's seat from its session token.
   const attemptedRoom = useRef('');
   const roomId = roomState?.id;
+  const role: Role = roomId ? 'room' : screen;
+
+  // Entering or leaving a room closes the lobby panels.
+  const [lastRoomId, setLastRoomId] = useState(roomId);
+  if (roomId !== lastRoomId) {
+    setLastRoomId(roomId);
+    setScreen('lobby');
+    setIsChatOpen(false);
+    setIsPeersOpen(false);
+  }
+
   useEffect(() => {
     const tryJoin = () => {
       const target = readHashRoom();
@@ -79,19 +95,16 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [joinRoom, sessionReady, roomId]);
 
+  // Keep the address bar in step with the room.
   useEffect(() => {
-    if (roomId) {
-       attemptedRoom.current = roomId;
-       if (readHashRoom() !== roomId) window.location.hash = encodeURIComponent(roomId);
-       setRole('room');
-       setIsChatOpen(false);
-       setIsPeersOpen(false);
-    } else if (role === 'room') {
-       history.replaceState(null, '', window.location.pathname + window.location.search);
-       attemptedRoom.current = '';
-       setRole('lobby');
-    }
-  }, [roomId, role]);
+    if (!roomId) return;
+    attemptedRoom.current = roomId;
+    if (readHashRoom() !== roomId) window.location.hash = encodeURIComponent(roomId);
+    return () => {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      attemptedRoom.current = '';
+    };
+  }, [roomId]);
 
   const handleBack = useCallback(() => {
     if (role === 'room') {
@@ -101,12 +114,9 @@ export default function App() {
         message: 'Are you sure you want to leave this session? Any active broadcast will stop.',
         onConfirm: () => {
           leaveRoom();
-          setRole('lobby');
           setConfirmModal(null);
         }
       });
-    } else if (role === 'lobby') {
-      setRole('selection');
     }
   }, [role, leaveRoom]);
 
@@ -156,7 +166,7 @@ export default function App() {
                 e.preventDefault();
                 if (!viewerName.trim()) return;
                 updateIdentity(viewerName.trim());
-                setRole('lobby');
+                setScreen('lobby');
               }}
             >
               <div className="welcome-head">
@@ -179,7 +189,7 @@ export default function App() {
                     value={viewerName}
                     onChange={(e) => setViewerName(e.target.value)}
                     placeholder="e.g. Abdullah's MacBook"
-                    maxLength={40}
+                    maxLength={NAME_MAX}
                     autoFocus
                   />
                   <button
@@ -229,6 +239,7 @@ export default function App() {
         // The server asks for the password itself when the room needs one.
         onAcceptInvitation={(roomId) => joinRoom(roomId)}
         onDeclineInvitation={() => setInvitation(null)}
+        onDismissBan={clearBan}
         chatMessages={role === 'room' ? roomChatMessages : lobbyChatMessages}
         onSendChat={(txt) => {
           if (role === 'room') {
@@ -241,7 +252,7 @@ export default function App() {
         chatSenderName={viewerName}
         allowLinks={role === 'room' ? roomState?.settings?.allowChatLinks : true}
         onlineUsers={lobbyState.onlineUsers}
-        selfId={socket?.id ?? null}
+        selfId={selfPublicId}
         sourcePicker={sourcePicker}
       />
 
@@ -252,6 +263,7 @@ export default function App() {
         description="Choose how you appear to other peers on the network."
         defaultValue={viewerName}
         placeholder="Enter your name..."
+        maxLength={NAME_MAX}
         confirmLabel="Update Name"
         onConfirm={(newName) => {
           if (newName) updateIdentity(newName);
@@ -278,13 +290,13 @@ export default function App() {
 
       {/* Aesthetic Confirmation Modal */}
       {confirmModal?.isOpen && (
-        <div className="modal-overlay" style={{ zIndex: 11000 }} onClick={(e) => { if (e.target === e.currentTarget) setConfirmModal(null); }}>
+        <div className="modal-overlay is-top" onClick={(e) => { if (e.target === e.currentTarget) setConfirmModal(null); }}>
           <div className="modal-content confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
             <h2 id="confirm-title" className="confirm-title">{confirmModal.title}</h2>
             <p className="confirm-message">{confirmModal.message}</p>
             <div className="confirm-actions">
-              <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmModal(null)} autoFocus>Cancel</button>
-              <button className="btn btn-danger" style={{ flex: 1 }} onClick={confirmModal.onConfirm}>Leave</button>
+              <button className="btn" onClick={() => setConfirmModal(null)} autoFocus>Cancel</button>
+              <button className="btn btn-danger" onClick={confirmModal.onConfirm}>Leave</button>
             </div>
           </div>
         </div>

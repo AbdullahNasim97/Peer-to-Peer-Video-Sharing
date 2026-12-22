@@ -75,3 +75,34 @@ export function bitrateFor(resolution: number, fps: number): number {
 }
 
 export const DEFAULT_VIDEO_BITRATE = bitrateFor(720, 30);
+
+/**
+ * Upload the host may spend on video in total. Every viewer gets their own
+ * copy of the stream, so without a shared limit a few viewers can fill the
+ * host's Wi-Fi and make the picture worse for everybody.
+ */
+export const UPLOAD_BUDGET = 40_000_000;
+const MIN_VIEWER_BITRATE = 1_000_000;
+
+/** The ceiling for one viewer: the target, or a fair share of the upload budget. */
+export function viewerBitrate(target: number, viewers: number): number {
+  const share = Math.floor(UPLOAD_BUDGET / Math.max(1, viewers));
+  return Math.min(target, Math.max(MIN_VIEWER_BITRATE, share));
+}
+
+/**
+ * What is being shared. Decides what the encoder gives up first when the
+ * network is busy: sharpness (video) or smoothness (text).
+ */
+export type ContentMode = 'video' | 'text';
+export const CONTENT_SETTINGS = {
+  video: { contentHint: 'motion', degradationPreference: 'maintain-framerate' },
+  text: { contentHint: 'detail', degradationPreference: 'maintain-resolution' },
+} as const;
+
+/**
+ * How long the viewer's browser buffers before playing, in milliseconds.
+ * `null` leaves the choice to the browser. (Not supported in Safari.)
+ */
+export type LatencyMode = 'low' | 'auto' | 'smooth';
+export const LATENCY_TARGET_MS: Record<LatencyMode, number | null> = { low: 0, auto: null, smooth: 200 };

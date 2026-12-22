@@ -7,7 +7,12 @@
  */
 
 import type { Socket } from 'socket.io-client';
-import { getRtcConfiguration, DEFAULT_VIDEO_BITRATE, sortCodecs } from './webrtcConfig';
+import {
+  getRtcConfiguration, DEFAULT_VIDEO_BITRATE, sortCodecs, viewerBitrate, CONTENT_SETTINGS, type ContentMode,
+} from './webrtcConfig';
+
+/** Early ICE candidates kept per peer until its offer arrives. */
+const MAX_PENDING_CANDIDATES = 64;
 
 type OnTrack = (peerId: string, stream: MediaStream) => void;
 type OnStateChange = (peerId: string, state: RTCPeerConnectionState) => void;
@@ -33,6 +38,10 @@ export class PeerManager {
 
   private currentBitrate: number = DEFAULT_VIDEO_BITRATE;
   private currentFps: number = 60;
+  private contentMode: ContentMode = 'video';
+  private playoutTargetMs: number | null = null;
+  /** Senders being handed a new track; replaceTrack is async, so sender.track is still empty meanwhile. */
+  private claimed = new Map<RTCRtpSender, MediaStreamTrack>();
 
   constructor(
     socket: Socket,
@@ -72,6 +81,7 @@ export class PeerManager {
    * Creates a fresh RTCPeerConnection using LAN-optimized ICE gathering.
    */
   public create(peerId: string): RTCPeerConnection {
+    const early = this.pendingCandidates[peerId] ?? []; // may arrive before the offer
     this.remove(peerId);
 
     const config = getRtcConfiguration();
@@ -81,7 +91,7 @@ export class PeerManager {
     this.makingOffer[peerId] = false;
     this.ignoreOffer[peerId] = false;
     this.isSettingRemoteAnswerPending[peerId] = false;
-    this.pendingCandidates[peerId] = [];
+    this.pendingCandidates[peerId] = early;
 
     // Trickle ICE: relay host/local candidates instantly without blocking
     pc.onicecandidate = (e) => {
@@ -103,6 +113,8 @@ export class PeerManager {
 
     pc.ontrack = (e) => {
       console.log(`[WebRTC] Received ${e.track.kind} track from ${peerId.slice(0, 6)}`);
+
+      this.applyPlayoutTarget(e.receiver);
 
       let peerStream = this.remoteStreams[peerId];
       if (!peerStream) {
@@ -166,7 +178,6 @@ export class PeerManager {
 
   /**
    * Adds or replaces a track on a peer connection.
-   * Sets contentHint to 'motion' and applies 60FPS high-bitrate encoding parameters.
    */
   public addTrack(peerId: string, track: MediaStreamTrack, stream: MediaStream): void {
     let pc = this.peers[peerId];
@@ -189,10 +200,11 @@ export class PeerManager {
     if (pc.signalingState === 'closed') return;
 
     if (track.kind === 'video') {
-      track.contentHint = 'motion';
+      track.contentHint = CONTENT_SETTINGS[this.contentMode].contentHint;
     }
 
     const senders = pc.getSenders();
+    if (senders.some((s) => this.claimed.get(s) === track)) return;
 
     try {
       if (track.kind === 'video') {
@@ -205,9 +217,9 @@ export class PeerManager {
             console.error(`[WebRTC] replaceTrack video error for ${peerId.slice(0, 6)}:`, e);
           });
         } else {
-          pc.addTrack(track, stream);
+          if (!this.reuseIdleTransceiver(pc, track, stream)) pc.addTrack(track, stream);
           this.applyCodecPreferences(pc);
-          this.applyBitrateParams(peerId);
+          this.applyAllBitrates(); // one more viewer shares the upload budget
         }
       } else {
         // Audio track handling: avoid clobbering other audio tracks (e.g. mic vs system audio)
@@ -221,13 +233,33 @@ export class PeerManager {
           reusableSender.replaceTrack(track).catch((e) => {
             console.error(`[WebRTC] replaceTrack audio error for ${peerId.slice(0, 6)}:`, e);
           });
-        } else {
+        } else if (!this.reuseIdleTransceiver(pc, track, stream)) {
           pc.addTrack(track, stream);
         }
       }
     } catch (err) {
       console.error(`[WebRTC] Failed to attach ${track.kind} track to ${peerId.slice(0, 6)}:`, err);
     }
+  }
+
+  /**
+   * Sends a track over a transceiver whose earlier track was removed.
+   * addTrack() never reuses one that has already sent, so without this every
+   * stop/start of a share would add another media section for good.
+   */
+  private reuseIdleTransceiver(pc: RTCPeerConnection, track: MediaStreamTrack, stream: MediaStream): boolean {
+    const idle = pc.getTransceivers().find((t) =>
+      t.direction !== 'stopped' && t.currentDirection !== 'stopped' &&
+      !t.sender.track && !this.claimed.has(t.sender) && t.receiver.track.kind === track.kind);
+    if (!idle) return false;
+    this.claimed.set(idle.sender, track);
+    idle.sender.setStreams?.(stream);
+    idle.direction = idle.direction === 'recvonly' || idle.direction === 'sendrecv' ? 'sendrecv' : 'sendonly';
+    idle.sender.replaceTrack(track)
+      .then(() => { if (track.kind === 'video') this.applyAllBitrates(); })
+      .catch((e) => console.error('[WebRTC] Could not reuse a transceiver:', e))
+      .finally(() => this.claimed.delete(idle.sender));
+    return true;
   }
 
   /**
@@ -348,8 +380,8 @@ export class PeerManager {
     if (!candidate) return;
     const pc = this.peers[peerId];
     if (!pc || !pc.remoteDescription || !pc.remoteDescription.type) {
-      if (!this.pendingCandidates[peerId]) this.pendingCandidates[peerId] = [];
-      this.pendingCandidates[peerId].push(candidate);
+      const queue = (this.pendingCandidates[peerId] ??= []);
+      if (queue.length < MAX_PENDING_CANDIDATES) queue.push(candidate);
       return;
     }
 
@@ -382,6 +414,7 @@ export class PeerManager {
     delete this.ignoreOffer[peerId];
     delete this.isSettingRemoteAnswerPending[peerId];
     delete this.needNegotiation[peerId];
+    if (pc) this.applyAllBitrates(); // the remaining viewers can use its share
   }
 
   public closeAll(): void {
@@ -403,17 +436,50 @@ export class PeerManager {
   public setStreamingParameters(bitrate: number, fps: number): void {
     this.currentBitrate = bitrate;
     this.currentFps = fps;
-    Object.keys(this.peers).forEach((peerId) => {
-      this.applyBitrateParams(peerId);
-    });
+    this.applyAllBitrates();
+  }
+
+  /** Switches between smooth (video) and sharp (text) encoding, also for a live share. */
+  public setContentMode(mode: ContentMode): void {
+    this.contentMode = mode;
+    for (const pc of Object.values(this.peers)) {
+      const track = this.videoSender(pc)?.track;
+      if (track) track.contentHint = CONTENT_SETTINGS[mode].contentHint;
+    }
+    this.applyAllBitrates();
+  }
+
+  /** Viewer side: how much the browser should buffer before playing (null = browser decides). */
+  public setPlayoutTarget(ms: number | null): void {
+    this.playoutTargetMs = ms;
+    for (const pc of Object.values(this.peers)) pc.getReceivers().forEach((r) => this.applyPlayoutTarget(r));
+  }
+
+  private applyPlayoutTarget(receiver: RTCRtpReceiver): void {
+    if (!('jitterBufferTarget' in receiver)) return;
+    try {
+      // Same value for audio and video, so they stay in sync.
+      (receiver as RTCRtpReceiver & { jitterBufferTarget: number | null }).jitterBufferTarget = this.playoutTargetMs;
+    } catch (e) {
+      console.warn('[WebRTC] Could not set the playout buffer:', e);
+    }
+  }
+
+  private videoSender(pc: RTCPeerConnection): RTCRtpSender | undefined {
+    return pc.getSenders().find((s) => s.track?.kind === 'video');
+  }
+
+  private applyAllBitrates(): void {
+    Object.keys(this.peers).forEach((id) => this.applyBitrateParams(id));
   }
 
   private applyBitrateParams(peerId: string): void {
     const pc = this.peers[peerId];
     if (!pc) return;
 
-    const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+    const sender = this.videoSender(pc);
     if (!sender) return;
+    const viewers = Object.values(this.peers).filter((p) => this.videoSender(p)).length;
 
     try {
       const params = sender.getParameters();
@@ -422,10 +488,12 @@ export class PeerManager {
       }
 
       // A ceiling, not a floor: congestion control may still go lower on busy Wi-Fi.
-      params.encodings[0].maxBitrate = this.currentBitrate;
+      params.encodings[0].maxBitrate = viewerBitrate(this.currentBitrate, viewers);
       params.encodings[0].maxFramerate = this.currentFps;
       params.encodings[0].priority = 'high';
       params.encodings[0].networkPriority = 'high';
+      (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
+        CONTENT_SETTINGS[this.contentMode].degradationPreference;
 
       sender.setParameters(params).catch((err) => {
         console.warn(`[WebRTC] setParameters failed for ${peerId.slice(0, 6)}:`, err);

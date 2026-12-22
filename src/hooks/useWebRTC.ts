@@ -7,6 +7,7 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
 import type { Socket } from 'socket.io-client';
 import { PeerManager } from '../lib/peerManager';
+import { DEFAULT_VIDEO_BITRATE, type ContentMode } from '../lib/webrtcConfig';
 import type { RoomState } from '../types';
 
 export interface UseWebRTCOptions {
@@ -39,6 +40,10 @@ export function useWebRTC({
 
   const micStreamRef = useRef<MediaStream | null>(micStream);
   const localStreamRef = useRef<MediaStream | null>(localStream);
+
+  // Kept here so a rebuilt PeerManager (new codec or socket) starts with the same settings.
+  const encodingRef = useRef({ bitrate: DEFAULT_VIDEO_BITRATE, fps: 30, mode: 'video' as ContentMode });
+  const playoutTargetRef = useRef<number | null>(null);
 
   // Online peers other than me, as a stable comma-joined key so that unrelated
   // room updates (mic toggles, chat settings) do not re-run the sync.
@@ -79,6 +84,9 @@ export function useWebRTC({
       },
       getLocalTracks,
     );
+    manager.setStreamingParameters(encodingRef.current.bitrate, encodingRef.current.fps);
+    manager.setContentMode(encodingRef.current.mode);
+    manager.setPlayoutTarget(playoutTargetRef.current);
     peerManagerRef.current = manager;
 
     const handleOffer = ({ from, offer }: { from: string; offer: RTCSessionDescriptionInit }) =>
@@ -144,21 +152,26 @@ export function useWebRTC({
     }
   }, [peerIds, socket, preferredCodec]);
 
-  const syncMesh = useCallback(() => {}, []);
-
   const broadcastVideo = useCallback((track: MediaStreamTrack, stream: MediaStream) => {
     const manager = peerManagerRef.current;
     if (!manager) return;
     for (const id of peerIdsRef.current) manager.addTrack(id, track, stream);
   }, []);
 
-  const setStreamingParameters = useCallback((bitrate: number, fps: number) => {
+  const setStreamingParameters = useCallback((bitrate: number, fps: number, mode: ContentMode) => {
+    encodingRef.current = { bitrate, fps, mode };
+    peerManagerRef.current?.setContentMode(mode);
     peerManagerRef.current?.setStreamingParameters(bitrate, fps);
+  }, []);
+
+  const setPlayoutTarget = useCallback((ms: number | null) => {
+    playoutTargetRef.current = ms;
+    peerManagerRef.current?.setPlayoutTarget(ms);
   }, []);
 
   const getPeerConnection = useCallback((peerId: string): RTCPeerConnection | undefined => {
     return peerManagerRef.current?.get(peerId);
   }, []);
 
-  return { syncMesh, broadcastVideo, getPeerConnection, setStreamingParameters };
+  return { broadcastVideo, getPeerConnection, setStreamingParameters, setPlayoutTarget };
 }

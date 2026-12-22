@@ -54,7 +54,7 @@ export class AudioEngine {
    */
   public getAudioContext(): AudioContext {
     if (!this.audioContext || this.audioContext.state === 'closed') {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.audioContext = new AudioCtx({ latencyHint: 'interactive' });
     }
     return this.audioContext;
@@ -74,7 +74,6 @@ export class AudioEngine {
     if (!audio) {
       audio = document.createElement('audio');
       audio.autoplay = true;
-      (audio as any).playsInline = true;
       audio.setAttribute('playsinline', 'true');
       audio.setAttribute('webkit-playsinline', 'true');
       audio.style.display = 'none';

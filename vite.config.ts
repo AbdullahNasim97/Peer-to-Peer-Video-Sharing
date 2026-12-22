@@ -11,6 +11,7 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    strictPort: true, // fail loudly instead of opening another project's page
     // Note: We are using HTTP for the dev server to avoid mobile SSL issues
     proxy: {
       '/socket.io': {
@@ -19,7 +20,7 @@ export default defineConfig({
         secure: false,
         changeOrigin: true,
         configure: (proxy) => {
-          proxy.on('error', (err: any) => {
+          proxy.on('error', (err: NodeJS.ErrnoException) => {
             if (err.code === 'ECONNREFUSED') {
               // Gracefully suppress noisy ECONNREFUSED logs while the backend server boots up
               return;
@@ -33,7 +34,7 @@ export default defineConfig({
         secure: false,
         changeOrigin: true,
         configure: (proxy) => {
-          proxy.on('error', (err: any) => {
+          proxy.on('error', (err: NodeJS.ErrnoException) => {
             if (err.code === 'ECONNREFUSED') return;
             console.warn('[Vite Proxy Warning]', err.message);
           });

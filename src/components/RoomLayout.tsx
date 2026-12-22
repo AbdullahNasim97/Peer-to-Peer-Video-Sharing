@@ -5,6 +5,7 @@ import { ViewerList } from './ViewerList';
 import { StreamSidebar } from './StreamSidebar';
 import { useRoomData, useRoomChat } from '../context/RoomContext';
 import { useSignaling } from '../context/SignalingContext';
+import { copyText } from '../utils/clipboard';
 import { useNotification } from '../context/NotificationContext';
 
 interface RoomLayoutProps {
@@ -23,6 +24,7 @@ interface RoomLayoutProps {
   isStartingBroadcast?: boolean;
   isAudioMuted?: boolean;
   onToggleAudioMute?: () => void;
+  onAutoplayBlocked?: () => void;
 }
 
 export function RoomLayout({
@@ -41,6 +43,7 @@ export function RoomLayout({
   isStartingBroadcast = false,
   isAudioMuted = false,
   onToggleAudioMute,
+  onAutoplayBlocked,
 }: RoomLayoutProps) {
   const [mobileTab, setMobileTab] = useState<'chat' | 'viewers'>('chat');
   const [copied, setCopied] = useState(false);
@@ -56,29 +59,13 @@ export function RoomLayout({
   } = useRoomData();
 
   const { chatMessages, sendMessage } = useRoomChat();
-  const { lobbyState } = useSignaling();
+  const { lobbyState, selfPublicId } = useSignaling();
   const { notify } = useNotification();
 
   if (!roomState) return null;
 
   const copyRoomName = async () => {
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(roomState.id);
-      ok = true;
-    } catch {
-      // navigator.clipboard is missing on plain-HTTP LAN addresses; fall back to execCommand
-      const ta = document.createElement('textarea');
-      ta.value = roomState.id;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { ok = document.execCommand('copy'); } catch { ok = false; }
-      ta.remove();
-    }
-    if (ok) {
+    if (await copyText(roomState.id)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } else {
@@ -104,6 +91,7 @@ export function RoomLayout({
           isStartingBroadcast={isStartingBroadcast}
           isAudioMuted={isAudioMuted}
           onToggleAudioMute={onToggleAudioMute}
+          onAutoplayBlocked={onAutoplayBlocked}
         />
 
         <div className="bottom-controls">
@@ -158,6 +146,7 @@ export function RoomLayout({
             onInviteUser={inviteUser}
             onlineLobbyUsers={lobbyState.onlineUsers}
             selfId={selfId}
+            selfPublicId={selfPublicId}
           />
         </div>
 

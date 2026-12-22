@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react';
 import { Monitor, MonitorOff, Mic, MicOff, LogOut, Settings } from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
+import type { ContentMode } from '../lib/webrtcConfig';
 import { RoomSettingsModal } from '../components/RoomSettingsModal';
 import { RoomLayout } from '../components/RoomLayout';
 
@@ -28,6 +29,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [resolution, setResolution] = useState(720);
   const [fps, setFps] = useState(30);
+  const [contentMode, setContentMode] = useState<ContentMode>('video');
   const [showStats, setShowStats] = useState(false);
   const [scaleMode, setScaleMode] = useState<'fit' | 'fill' | 'stretch'>('fit');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -69,7 +71,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
       {!localStream ? (
         <button
           className="btn"
-          onClick={() => startBroadcast(resolution, fps)}
+          onClick={() => startBroadcast(resolution, fps, contentMode)}
           disabled={isStartingBroadcast}
         >
           <Monitor size={15} />
@@ -95,7 +97,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           onChange={(e) => {
             const newRes = Number(e.target.value);
             setResolution(newRes);
-            setStreamingQuality(newRes, fps);
+            setStreamingQuality(newRes, fps, contentMode);
           }}
           className="dropdown-select toolbar-select"
         >
@@ -110,7 +112,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           onChange={(e) => {
             const newFps = Number(e.target.value);
             setFps(newFps);
-            setStreamingQuality(resolution, newFps);
+            setStreamingQuality(resolution, newFps, contentMode);
           }}
           className="dropdown-select toolbar-select"
         >
@@ -118,7 +120,22 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           <option value={30}>30 fps</option>
           <option value={60}>60 fps</option>
         </select>
-        <button className="btn toolbar-ghost" onClick={() => setIsSettingsOpen(true)} title="Room permissions">
+        <select
+          id="host-content"
+          aria-label="What you are sharing"
+          title="Video and games keep motion smooth. Text and slides keep small text sharp."
+          value={contentMode}
+          onChange={(e) => {
+            const mode = e.target.value as ContentMode;
+            setContentMode(mode);
+            setStreamingQuality(resolution, fps, mode);
+          }}
+          className="dropdown-select toolbar-select"
+        >
+          <option value="video">Video and games</option>
+          <option value="text">Text and slides</option>
+        </select>
+        <button className="btn toolbar-ghost" onClick={() => setIsSettingsOpen(true)} title="Room permissions" aria-label="Permissions">
           <Settings size={14} />
           <span>Permissions</span>
         </button>
@@ -149,7 +166,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
       showStats={showStats}
       onScaleCycle={handleScaleCycle}
       onToggleStats={() => setShowStats(!showStats)}
-      onPlaceholderClick={() => startBroadcast(resolution, fps)}
+      onPlaceholderClick={() => startBroadcast(resolution, fps, contentMode)}
       isStartingBroadcast={isStartingBroadcast}
       actions={actions}
       adminPanel={adminPanel}

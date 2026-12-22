@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { SIGNALING_SERVER } from '../lib/webrtcConfig';
+import type { ChatMessage } from '../types';
 import { readStoredName, readSessionToken, saveName, saveSessionToken } from '../lib/storage';
 
 interface LobbyRoom {
@@ -10,9 +11,13 @@ interface LobbyRoom {
   isBroadcasting: boolean;
 }
 
-interface LobbyUser {
+export interface LobbyUser {
+  /** Public id: identifies a person without exposing their connection. */
   id: string;
   name: string;
+  inRoom: boolean;
+  /** Set only when the room is not password protected. */
+  roomId: string | null;
 }
 
 interface LobbyState {
@@ -20,18 +25,10 @@ interface LobbyState {
   onlineUsers: LobbyUser[];
 }
 
-interface Invitation {
+export interface Invitation {
   from: string;
   roomId: string;
   hasPassword: boolean;
-}
-
-interface ChatMessage {
-  from: string;
-  text: string;
-  timestamp: number;
-  fromId: string;
-  isSelf?: boolean;
 }
 
 interface SignalingContextType {
@@ -39,6 +36,8 @@ interface SignalingContextType {
   isConnected: boolean;
   /** True once the server has issued or resumed this tab's session. */
   sessionReady: boolean;
+  /** This person's public id: the same after a reconnect. */
+  selfPublicId: string | null;
   lobbyState: LobbyState;
   invitation: Invitation | null;
   lobbyChatMessages: ChatMessage[];
@@ -54,6 +53,7 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [sessionReady, setSessionReady] = useState(false);
+  const [selfPublicId, setSelfPublicId] = useState<string | null>(null);
   const [lobbyState, setLobbyState] = useState<LobbyState>(EMPTY_LOBBY);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [lobbyChatMessages, setLobbyChatMessages] = useState<ChatMessage[]>([]);
@@ -77,16 +77,17 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // Never show rooms we can no longer see.
       setLobbyState(EMPTY_LOBBY);
     };
-    const onSession = ({ token }: { token: string }) => {
+    const onSession = ({ token, publicId }: { token: string; publicId: string }) => {
       saveSessionToken(token);
+      setSelfPublicId(publicId);
       setSessionReady(true);
     };
     const onLobbyState = (state: LobbyState) => setLobbyState(state);
     const onLobbyChatHistory = (history: ChatMessage[]) => {
-      setLobbyChatMessages(history.slice(-200).map((msg) => ({ ...msg, isSelf: msg.fromId === s.id })));
+      setLobbyChatMessages(history.slice(-200));
     };
     const onLobbyChatMessage = (data: ChatMessage) => {
-      setLobbyChatMessages((prev) => [...prev.slice(-199), { ...data, isSelf: data.fromId === s.id }]);
+      setLobbyChatMessages((prev) => [...prev.slice(-199), data]);
     };
 
     s.on('connect', handleConnect);
@@ -121,13 +122,14 @@ export const SignalingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     socket,
     isConnected,
     sessionReady,
+    selfPublicId,
     lobbyState,
     invitation,
-    lobbyChatMessages,
+    lobbyChatMessages: lobbyChatMessages.map((m) => ({ ...m, isSelf: !!selfPublicId && m.senderId === selfPublicId })),
     setInvitation,
     setName,
     sendLobbyMessage,
-  }), [socket, isConnected, sessionReady, lobbyState, invitation, lobbyChatMessages, setName, sendLobbyMessage]);
+  }), [socket, isConnected, sessionReady, selfPublicId, lobbyState, invitation, lobbyChatMessages, setName, sendLobbyMessage]);
 
   return <SignalingContext.Provider value={value}>{children}</SignalingContext.Provider>;
 };

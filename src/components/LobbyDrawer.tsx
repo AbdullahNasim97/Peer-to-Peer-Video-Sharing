@@ -1,11 +1,12 @@
 import { X, MessageSquare } from 'lucide-react';
 import { ChatPanel } from './ChatPanel';
+import type { ChatMessage } from '../types';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface LobbyDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  messages: any[];
+  messages: ChatMessage[];
   onSend: (text: string) => void;
   title?: string;
   senderName?: string;
@@ -34,12 +35,10 @@ export function LobbyDrawer({
       {/* Side Drawer */}
       <div className={`side-drawer ${isOpen ? 'open' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="drawer-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <MessageSquare size={18} color="var(--brand-light)" />
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-              {title}
-            </h3>
-          </div>
+          <h3 className="dialog-title">
+            <MessageSquare size={18} aria-hidden="true" />
+            {title}
+          </h3>
           <button className="btn btn-icon" onClick={onClose} aria-label="Close chat">
             <X size={16} />
           </button>

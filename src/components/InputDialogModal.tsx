@@ -1,6 +1,5 @@
-import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { useEscapeKey } from '../hooks/useEscapeKey';
+import { useId, useState, type FormEvent } from 'react';
+import { Dialog } from './Dialog';
 
 interface InputDialogModalProps {
   isOpen: boolean;
@@ -9,72 +8,63 @@ interface InputDialogModalProps {
   placeholder?: string;
   defaultValue?: string;
   inputType?: 'text' | 'password' | 'number';
+  maxLength?: number;
   confirmLabel?: string;
   onConfirm: (value: string) => void;
   onClose: () => void;
 }
 
-export function InputDialogModal({
-  isOpen,
+export function InputDialogModal({ isOpen, ...props }: InputDialogModalProps) {
+  // Mounted only while open, so the field always starts from the current value.
+  return isOpen ? <InputDialog {...props} /> : null;
+}
+
+function InputDialog({
   title,
   description,
   placeholder = '',
   defaultValue = '',
   inputType = 'text',
+  maxLength,
   confirmLabel = 'Save',
   onConfirm,
   onClose,
-}: InputDialogModalProps) {
+}: Omit<InputDialogModalProps, 'isOpen'>) {
   const [val, setVal] = useState(defaultValue);
+  const formId = useId();
 
-  useEscapeKey(onClose, isOpen);
-
-  if (!isOpen) return null;
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (val.trim() || inputType === 'password') {
-      onConfirm(val.trim());
-      onClose();
-    }
+    if (!val.trim()) return;
+    onConfirm(val.trim());
+    onClose();
   };
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 11000 }} onClick={onClose}>
-      <div className="modal-content" style={{ maxWidth: '400px' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.15rem' }}>{title}</h3>
-          <button className="btn btn-icon" onClick={onClose} aria-label="Close">
-            <X size={16} />
-          </button>
-        </div>
-
-        {description && (
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>
-            {description}
-          </p>
-        )}
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <input
-            type={inputType}
-            className="text-input"
-            value={val}
-            onChange={(e) => setVal(e.target.value)}
-            placeholder={placeholder}
-            autoFocus
-          />
-
-          <div style={{ display: 'flex', gap: '10px', marginTop: '0.5rem' }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-              {confirmLabel}
-            </button>
-            <button type="button" className="btn" style={{ flex: 1 }} onClick={onClose}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Dialog
+      title={title}
+      top
+      onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" form={formId} className="btn btn-primary" disabled={!val.trim()}>{confirmLabel}</button>
+        </>
+      )}
+    >
+      <form id={formId} onSubmit={handleSubmit}>
+        {description && <p className="dialog-text">{description}</p>}
+        <input
+          type={inputType}
+          className="text-input"
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          placeholder={placeholder}
+          aria-label={title}
+          maxLength={maxLength}
+          autoFocus
+        />
+      </form>
+    </Dialog>
   );
 }

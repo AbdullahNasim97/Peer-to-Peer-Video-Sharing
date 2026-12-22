@@ -22,6 +22,27 @@ const MIC_CONSTRAINTS: MediaTrackConstraints = {
 };
 
 /**
+ * Options for getDisplayMedia. Browsers ignore the ones they do not know.
+ * Voice processing is off because it ruins music and film sound, and our own
+ * page's sound (other people's voices) is left out so nobody hears an echo.
+ */
+export function captureOptions(resolution: number, fps: number, withAudio = true): DisplayMediaStreamOptions {
+  return {
+    video: { height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } },
+    audio: withAudio && {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      restrictOwnAudio: true,
+    } as MediaTrackConstraints,
+    systemAudio: 'include',
+    windowAudio: 'window',
+    surfaceSwitching: 'include',
+    selfBrowserSurface: 'exclude',
+  } as DisplayMediaStreamOptions;
+}
+
+/**
  * Local capture: the microphone and the shared screen.
  *
  * The microphone is opened only when the user turns it on inside a room
@@ -96,12 +117,11 @@ export function useLocalMedia({ onStopBroadcast }: LocalMediaOptions = {}) {
     });
   }, []);
 
-  /** Wires up a captured screen stream: content hint and the browser's "Stop sharing" button. */
+  /** Wires up a captured screen stream, including the browser's own "Stop sharing" button. */
   const adoptScreenStream = useCallback((stream: MediaStream) => {
     setLocalStream(stream);
     const videoTrack = stream.getVideoTracks()[0];
     if (videoTrack) {
-      videoTrack.contentHint = 'motion';
       activeVideoTrackRef.current = videoTrack;
       videoTrack.onended = () => {
         if (activeVideoTrackRef.current !== videoTrack) return;
@@ -130,10 +150,7 @@ export function useLocalMedia({ onStopBroadcast }: LocalMediaOptions = {}) {
         return null;
       }
 
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } },
-        audio: true,
-      });
+      const stream = await navigator.mediaDevices.getDisplayMedia(captureOptions(resolution, fps));
       adoptScreenStream(stream);
       return stream;
     } catch (err) {

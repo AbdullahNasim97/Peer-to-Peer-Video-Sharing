@@ -83,7 +83,17 @@ export function createSignaling(io, options = {}) {
         rooms: [...rooms.values()].map((r) => publicRoom(r, true)),
         onlineUsers: [...sessions.values()]
           .filter((s) => s.status === 'online' && s.socketId)
-          .map((s) => ({ id: s.socketId, name: s.name, status: s.status, roomId: s.roomId })),
+          .map((s) => {
+            const room = s.roomId ? rooms.get(s.roomId) : null;
+            return {
+              id: s.publicId,
+              name: s.name,
+              status: s.status,
+              inRoom: !!room,
+              // Do not reveal who is inside a password-protected room.
+              roomId: room && !room.password ? room.id : null,
+            };
+          }),
       });
     }, 30);
   }
@@ -94,16 +104,17 @@ export function createSignaling(io, options = {}) {
       participantsCount: room.participants.length,
       isLocked: !!room.password,
       isBroadcasting: room.isBroadcasting,
-      broadcasterId: room.isBroadcasting ? sessionSocket(room.hostToken) : null,
     };
     if (lobbyOnly) return base;
     return {
       ...base,
+      broadcasterId: room.isBroadcasting ? sessionSocket(room.hostToken) : null,
       hostId: sessionSocket(room.hostToken),
       participants: room.participants.map((p) => {
         const s = sessions.get(p.token);
         return {
           id: s?.socketId ?? `offline-${p.seat}`,
+          publicId: s?.publicId ?? null,
           name: s?.name ?? 'Unknown',
           isHost: p.token === room.hostToken,
           micEnabled: p.micEnabled,
@@ -254,6 +265,8 @@ export function createSignaling(io, options = {}) {
       } else {
         session = {
           token: crypto.randomBytes(24).toString('base64url'),
+          // Safe to show to others; stays the same when this person reconnects.
+          publicId: crypto.randomBytes(9).toString('base64url'),
           socketId: socket.id,
           name,
           status: 'online',
@@ -264,7 +277,7 @@ export function createSignaling(io, options = {}) {
         sessions.set(session.token, session);
       }
       bySocket.set(socket.id, session);
-      socket.emit('session', { token: session.token, resumed: !!resumed });
+      socket.emit('session', { token: session.token, publicId: session.publicId, resumed: !!resumed });
 
       const room = currentRoom();
       if (room) {
@@ -356,7 +369,7 @@ export function createSignaling(io, options = {}) {
       if (!isObj(data)) return null;
       const text = typeof data.text === 'string' ? data.text.trim().slice(0, LIMITS.chat) : '';
       if (!text || !chatAllowed()) return null;
-      return { from: session.name, text, timestamp: Date.now(), fromId: socket.id };
+      return { from: session.name, text, timestamp: Date.now(), senderId: session.publicId };
     };
 
     on('chat-message', (data) => {
@@ -414,9 +427,9 @@ export function createSignaling(io, options = {}) {
     on('invite-user', (targetId) => {
       const room = session && hostRoom();
       if (!room || !isId(targetId)) return;
-      const target = bySocket.get(targetId);
-      if (!target || target.status !== 'online' || target.roomId === room.id) return;
-      io.to(targetId).emit('invite-received', {
+      const target = [...sessions.values()].find((s) => s.publicId === targetId);
+      if (!target?.socketId || target.status !== 'online' || target.roomId === room.id) return;
+      io.to(target.socketId).emit('invite-received', {
         from: session.name,
         roomId: room.id,
         hasPassword: !!room.password,

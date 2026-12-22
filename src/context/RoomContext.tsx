@@ -1,13 +1,12 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSignaling } from './SignalingContext';
 import { useNotification } from './NotificationContext';
-import { useLocalMedia, getElectron, type CaptureSources } from '../hooks/useLocalMedia';
+import { useLocalMedia, getElectron, captureOptions, type CaptureSources } from '../hooks/useLocalMedia';
 import { useMeshNetwork } from '../hooks/useMeshNetwork';
-import type { RoomState, StreamStats, StatsHistory } from '../types';
-import type { ChatMessage } from '../components/ChatPanel';
+import type { ChatMessage, RoomState, StreamStats, StatsHistory } from '../types';
 import { audioEngine } from '../lib/audioEngine';
 import { statsStore, useStreamStats, useStatsPolling } from '../lib/statsStore';
-import { bitrateFor } from '../lib/webrtcConfig';
+import { bitrateFor, LATENCY_TARGET_MS, type ContentMode, type LatencyMode } from '../lib/webrtcConfig';
 
 // ─── Sub-Context Definitions ───────────────────────────────────────────────
 
@@ -22,6 +21,7 @@ interface RoomDataContextType {
   connectionStatus: string;
   preferredCodec: string;
   banInfo: { expiry: number } | null;
+  clearBan: () => void;
   passwordPrompt: PasswordPrompt | null;
   clearPasswordPrompt: () => void;
   selfId: string | null;
@@ -48,10 +48,13 @@ interface RoomMediaContextType {
   remoteStream: MediaStream | null;
   micEnabled: boolean;
   setMicEnabled: (enabled: boolean) => void;
-  startBroadcast: (res: number, fps: number) => Promise<void>;
+  startBroadcast: (res: number, fps: number, mode: ContentMode) => Promise<void>;
   stopBroadcast: () => void;
-  /** Changes resolution/FPS of the live share and the encoder ceiling. */
-  setStreamingQuality: (resolution: number, fps: number) => void;
+  /** Changes resolution, FPS and content type of the live share, and the encoder settings. */
+  setStreamingQuality: (resolution: number, fps: number, mode: ContentMode) => void;
+  /** Viewer only: how much the browser buffers before playing. */
+  latencyMode: LatencyMode;
+  setLatencyMode: (mode: LatencyMode) => void;
   sourcePicker: SourcePickerState & { onSelect: (id: string) => void; onClose: () => void };
   isStartingBroadcast: boolean;
 }
@@ -77,7 +80,7 @@ const clearHash = () => {
 // ─── Provider ──────────────────────────────────────────────────────────────
 
 export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { socket, setInvitation } = useSignaling();
+  const { socket, selfPublicId, setInvitation } = useSignaling();
   const { notify } = useNotification();
 
   const [roomState, setRoomState] = useState<RoomState | null>(null);
@@ -90,7 +93,8 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [sourcePicker, setSourcePicker] = useState<SourcePickerState>({ isOpen: false, sources: [] });
   const [isStartingBroadcast, setIsStartingBroadcast] = useState(false);
   const isStartingBroadcastRef = useRef(false);
-  const qualityRef = useRef({ resolution: 720, fps: 30 });
+  const qualityRef = useRef({ resolution: 720, fps: 30, mode: 'video' as ContentMode });
+  const [latencyMode, setLatencyModeState] = useState<LatencyMode>('auto');
 
   const {
     localStream,
@@ -113,7 +117,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setRemoteStreams((prev) => new Map(prev).set(peerId, new MediaStream(stream.getTracks())));
   }, []);
 
-  const { broadcastVideo, getPeerConnection, setStreamingParameters } = useMeshNetwork({
+  const { broadcastVideo, getPeerConnection, setStreamingParameters, setPlayoutTarget } = useMeshNetwork({
     socket,
     roomState,
     preferredCodec,
@@ -172,10 +176,10 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setPasswordPrompt((prev) => ({ roomId, wrong, attempt: (prev?.attempt ?? 0) + 1 }));
     };
     const onChatMessage = (data: ChatMessage) => {
-      setChatMessages((prev) => [...prev.slice(-199), { ...data, isSelf: data.fromId === socket.id }]);
+      setChatMessages((prev) => [...prev.slice(-199), data]);
     };
     const onChatHistory = (history: ChatMessage[]) => {
-      setChatMessages(history.slice(-200).map((msg) => ({ ...msg, isSelf: msg.fromId === socket.id })));
+      setChatMessages(history.slice(-200));
     };
     // A host mute switches the mic off. Lifting it only allows the mic again;
     // it never switches it back on behind the user's back.
@@ -263,6 +267,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [socket, resetRoom]);
 
   const clearPasswordPrompt = useCallback(() => setPasswordPrompt(null), []);
+  const clearBan = useCallback(() => setBanInfo(null), []);
 
   const stopBroadcast = useCallback(() => {
     stopScreenCapture();
@@ -270,17 +275,20 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [stopScreenCapture, socket]);
 
   const goLive = useCallback((stream: MediaStream) => {
-    const { resolution, fps } = qualityRef.current;
+    const { resolution, fps, mode } = qualityRef.current;
     socket?.emit('broadcast-state', true);
-    setStreamingParameters(bitrateFor(resolution, fps), fps);
+    setStreamingParameters(bitrateFor(resolution, fps), fps, mode);
     stream.getTracks().forEach((track) => broadcastVideo(track, stream));
-  }, [socket, setStreamingParameters, broadcastVideo]);
+    if (stream.getAudioTracks().length === 0) {
+      notify('Sharing without sound. To include it, share again and turn on audio in the picker.', 'info');
+    }
+  }, [socket, setStreamingParameters, broadcastVideo, notify]);
 
-  const startBroadcast = useCallback(async (resolution: number, fps: number) => {
+  const startBroadcast = useCallback(async (resolution: number, fps: number, mode: ContentMode) => {
     if (isStartingBroadcastRef.current) return;
     isStartingBroadcastRef.current = true;
     setIsStartingBroadcast(true);
-    qualityRef.current = { resolution, fps };
+    qualityRef.current = { resolution, fps, mode };
     try {
       const result = await startScreenCapture(resolution, fps);
       if (!result) return;
@@ -303,18 +311,17 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsStartingBroadcast(true);
     setSourcePicker({ isOpen: false, sources: [] });
     const { resolution, fps } = qualityRef.current;
-    const video = { height: { ideal: resolution }, frameRate: { ideal: fps, max: fps } };
     try {
       electron.selectSource(sourceId);
       let stream: MediaStream;
       try {
-        stream = await navigator.mediaDevices.getDisplayMedia({ video, audio: true });
+        stream = await navigator.mediaDevices.getDisplayMedia(captureOptions(resolution, fps));
       } catch (err) {
         const name = (err as DOMException)?.name;
         if (name === 'NotAllowedError' || name === 'AbortError') return;
         // Window capture has no loopback audio: retry with video only.
         electron.selectSource(sourceId);
-        stream = await navigator.mediaDevices.getDisplayMedia({ video, audio: false });
+        stream = await navigator.mediaDevices.getDisplayMedia(captureOptions(resolution, fps, false));
       }
       adoptScreenStream(stream);
       goLive(stream);
@@ -327,11 +334,16 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [adoptScreenStream, goLive, notify]);
 
-  const setStreamingQuality = useCallback((resolution: number, fps: number) => {
-    qualityRef.current = { resolution, fps };
+  const setStreamingQuality = useCallback((resolution: number, fps: number, mode: ContentMode) => {
+    qualityRef.current = { resolution, fps, mode };
     applyCaptureQuality(resolution, fps);
-    setStreamingParameters(bitrateFor(resolution, fps), fps);
+    setStreamingParameters(bitrateFor(resolution, fps), fps, mode);
   }, [applyCaptureQuality, setStreamingParameters]);
+
+  const setLatencyMode = useCallback((mode: LatencyMode) => {
+    setLatencyModeState(mode);
+    setPlayoutTarget(LATENCY_TARGET_MS[mode]);
+  }, [setPlayoutTarget]);
 
   // The server uses the session's own name as the sender.
   const sendMessage = useCallback((text: string) => {
@@ -373,6 +385,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     connectionStatus,
     preferredCodec,
     banInfo,
+    clearBan,
     passwordPrompt,
     clearPasswordPrompt,
     selfId,
@@ -386,11 +399,15 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     inviteUser,
     setPreferredCodec,
   }), [
-    roomState, connectionStatus, preferredCodec, banInfo, passwordPrompt, clearPasswordPrompt, selfId,
+    roomState, connectionStatus, preferredCodec, banInfo, clearBan, passwordPrompt, clearPasswordPrompt, selfId,
     createRoom, joinRoom, leaveRoom, updateRoomSettings, kickUser, banUser, muteUser, inviteUser,
   ]);
 
-  const chatValue = useMemo(() => ({ chatMessages, sendMessage }), [chatMessages, sendMessage]);
+  // Your own messages are found by your public id, which survives a reconnect (a socket id does not).
+  const chatValue = useMemo(() => ({
+    chatMessages: chatMessages.map((m) => ({ ...m, isSelf: !!selfPublicId && m.senderId === selfPublicId })),
+    sendMessage,
+  }), [chatMessages, selfPublicId, sendMessage]);
 
   const closeSourcePicker = useCallback(() => setSourcePicker({ isOpen: false, sources: [] }), []);
   const mediaValue = useMemo(() => ({
@@ -401,11 +418,13 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startBroadcast,
     stopBroadcast,
     setStreamingQuality,
+    latencyMode,
+    setLatencyMode,
     sourcePicker: { ...sourcePicker, onSelect: handleSourceSelect, onClose: closeSourcePicker },
     isStartingBroadcast,
   }), [
     localStream, remoteStream, micEnabled, handleToggleMic, startBroadcast, stopBroadcast,
-    setStreamingQuality, sourcePicker, handleSourceSelect, closeSourcePicker, isStartingBroadcast,
+    setStreamingQuality, latencyMode, setLatencyMode, sourcePicker, handleSourceSelect, closeSourcePicker, isStartingBroadcast,
   ]);
 
   return (

@@ -4,7 +4,10 @@ import { FeaturesModal } from './FeaturesModal';
 import { HelpModal } from './HelpModal';
 import { Countdown } from './Countdown';
 import { SourcePickerModal } from './SourcePickerModal';
-import type { ChatMessage } from './ChatPanel';
+import { Dialog } from './Dialog';
+import type { ChatMessage } from '../types';
+import type { Invitation, LobbyUser } from '../context/SignalingContext';
+import type { CaptureSources } from '../hooks/useLocalMedia';
 
 interface ModalManagerProps {
   // Modal states
@@ -12,7 +15,7 @@ interface ModalManagerProps {
   isPeersOpen: boolean;
   isFeaturesOpen: boolean;
   isHelpOpen: boolean;
-  invitation: any | null;
+  invitation: Invitation | null;
   banInfo: { expiry: number } | null;
   
   // Handlers
@@ -20,8 +23,9 @@ interface ModalManagerProps {
   onClosePeers: () => void;
   onCloseFeatures: () => void;
   onCloseHelp: () => void;
-  onAcceptInvitation: (roomId: string, hasPassword?: boolean) => void;
+  onAcceptInvitation: (roomId: string) => void;
   onDeclineInvitation: () => void;
+  onDismissBan: () => void;
   
   // Chat Data & Handlers
   chatMessages: ChatMessage[];
@@ -31,9 +35,9 @@ interface ModalManagerProps {
   allowLinks?: boolean;
 
   // Lobby peers & source picker
-  onlineUsers: any[];
+  onlineUsers: LobbyUser[];
   selfId: string | null;
-  sourcePicker: { isOpen: boolean; sources: any[]; onSelect: (id: string) => void; onClose: () => void };
+  sourcePicker: { isOpen: boolean; sources: CaptureSources['sources']; onSelect: (id: string) => void; onClose: () => void };
 }
 
 export function ModalManager({
@@ -49,6 +53,7 @@ export function ModalManager({
   onCloseHelp,
   onAcceptInvitation,
   onDeclineInvitation,
+  onDismissBan,
   chatMessages,
   onSendChat,
   chatTitle,
@@ -62,36 +67,32 @@ export function ModalManager({
     <>
       {/* Invitations */}
       {invitation && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ textAlign: 'center' }}>
-            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.2rem' }}>Room Invitation</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              <strong>{invitation.from}</strong> has invited you to join <strong>{invitation.roomId}</strong>.
-            </p>
-            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.25rem' }}>
-              <button 
-                className="btn btn-primary" 
-                style={{ flex: 1 }} 
-                onClick={() => onAcceptInvitation(invitation.roomId, invitation.hasPassword)}
-              >
-                Join Stream
-              </button>
-              <button className="btn" style={{ flex: 1 }} onClick={onDeclineInvitation}>Decline</button>
-            </div>
-          </div>
-        </div>
+        <Dialog
+          title="Room invitation"
+          onClose={onDeclineInvitation}
+          footer={(
+            <>
+              <button className="btn" onClick={onDeclineInvitation}>Decline</button>
+              <button className="btn btn-primary" onClick={() => onAcceptInvitation(invitation.roomId)}>Join</button>
+            </>
+          )}
+        >
+          <p className="dialog-text">
+            <strong>{invitation.from}</strong> has invited you to join <strong>{invitation.roomId}</strong>.
+          </p>
+        </Dialog>
       )}
 
       {/* Bans */}
       {banInfo && (
-        <div className="modal-overlay" style={{ zIndex: 9999 }}>
-          <div className="modal-content" style={{ textAlign: 'center', borderColor: 'var(--danger)' }}>
-            <h2 style={{ color: 'var(--danger)', fontSize: '1.4rem', margin: '0 0 0.5rem 0' }}>Banned from Room</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>You have been temporarily suspended from this session.</p>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', margin: '1rem 0', color: 'var(--danger)' }}>
-              <Countdown expiry={banInfo.expiry} onComplete={() => window.location.reload()} />
+        <div className="modal-overlay is-top">
+          <div className="modal-content ban-card" role="alertdialog" aria-modal="true" aria-labelledby="ban-title">
+            <h2 id="ban-title">Banned from this room</h2>
+            <p className="dialog-text">The host has blocked you for now. You can try again in:</p>
+            <div className="ban-timer">
+              <Countdown expiry={banInfo.expiry} onComplete={onDismissBan} />
             </div>
-            <button className="btn btn-primary" onClick={() => window.location.reload()}>Return to Lobby</button>
+            <button className="btn btn-primary" onClick={onDismissBan} autoFocus>Return to Lobby</button>
           </div>
         </div>
       )}
@@ -108,27 +109,11 @@ export function ModalManager({
         />
       )}
 
-      {isPeersOpen && (
-        <PeersPopup 
-          isOpen={isPeersOpen}
-          onClose={onClosePeers}
-          peers={onlineUsers}
-          selfId={selfId}
-        />
-      )}
+      {isPeersOpen && <PeersPopup onClose={onClosePeers} peers={onlineUsers} selfId={selfId} />}
 
-      {isFeaturesOpen && (
-        <FeaturesModal 
-          isOpen={isFeaturesOpen}
-          onClose={onCloseFeatures}
-        />
-      )}
+      {isFeaturesOpen && <FeaturesModal onClose={onCloseFeatures} />}
 
-      {isHelpOpen && (
-        <HelpModal 
-          onClose={onCloseHelp}
-        />
-      )}
+      {isHelpOpen && <HelpModal onClose={onCloseHelp} />}
 
       {/* Screen Source Picker */}
       <SourcePickerModal 

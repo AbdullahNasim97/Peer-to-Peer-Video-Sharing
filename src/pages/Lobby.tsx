@@ -76,6 +76,7 @@ export function Lobby({ rooms }: LobbyProps) {
                     type="text"
                     className="clean-input"
                     placeholder="e.g. Design Sync"
+                    maxLength={40}
                     value={newRoomId}
                     onChange={(e) => setNewRoomId(e.target.value)}
                     aria-describedby="host-room-hint"
@@ -264,7 +265,7 @@ export function Lobby({ rooms }: LobbyProps) {
           <div className="footer-left">
             <span className={`status-dot ${isConnected ? 'green' : 'red'}`} />
             <span className="footer-text">{isConnected ? 'Signaling server online' : 'Signaling server offline, reconnecting…'}</span>
-            <span className="footer-sep">•</span>
+            <span className="footer-sep" aria-hidden="true">•</span>
             <span className="footer-muted">Direct Peer-to-Peer Mesh</span>
           </div>
           <div className="footer-right">
