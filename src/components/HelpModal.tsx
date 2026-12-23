@@ -57,7 +57,7 @@ export function HelpModal({ onClose }: HelpModalProps) {
           </Section>
 
           <Section icon={<Wifi size={16} />} title="Weak Wi-Fi signal">
-            <p>Let the device with the stronger signal act as a bridge:</p>
+            <p>Connect the two devices to each other instead:</p>
             <ol className="help-list">
               <li><strong>Device A</strong> (strong signal) turns on its mobile hotspot.</li>
               <li><strong>Device B</strong> (weak signal) joins Device A's hotspot.</li>
@@ -73,15 +73,15 @@ export function HelpModal({ onClose }: HelpModalProps) {
             <ul className="help-list">
               <li><strong>Resolution</strong>: 720p suits most networks; use 1080p on a fast, nearby connection.</li>
               <li><strong>Frame rate</strong>: 30 FPS for documents and slides, 60 FPS for video and games.</li>
-              <li>Nearcast picks the best video codec your devices both support, and uses hardware encoding (such as NVIDIA NVENC) when available.</li>
+              <li>Choose <strong>Text and slides</strong> to keep small text sharp, or <strong>Video and games</strong> for smooth motion.</li>
             </ul>
             <div className="tip-card help-callout">
               <Lightbulb size={15} className="help-callout-icon" />
-              <span>Open the stats overlay on the video (bar-chart button) to check bitrate, frame rate and the active encoder.</span>
+              <span>Press the bar-chart button on the video to see the current speed and frame rate.</span>
             </div>
           </Section>
 
-          <Section icon={<QrCode size={16} />} title="QR pairing">
+          <Section icon={<QrCode size={16} />} title="Joining with a QR code">
             <ol className="help-list">
               <li>On the host, press <strong>Show QR</strong> in the lobby.</li>
               <li>If the computer has several networks, pick the one the phone is on.</li>

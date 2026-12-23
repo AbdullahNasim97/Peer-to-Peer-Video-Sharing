@@ -147,15 +147,15 @@ try {
   await step('host opens the app and creates a room', async () => {
     host = await openTab(base);
     await host.fill('#display-name', 'Host Person');
-    await host.click('Continue to Lobby');
+    await host.click('Continue');
     await host.fill('#host-room-name', 'E2E Room');
     await host.shot('lobby-1440');
-    await host.click('Start Broadcasting');
-    await host.until(`document.body.innerText.includes('Ready to Broadcast')`, 'host room');
+    await host.click('Create Room');
+    await host.until(`document.body.innerText.includes('Ready to share')`, 'host room');
   });
   await step('viewer joins from a room link', async () => {
     viewer = await openTab(`${base}#E2E%20Room`);
-    await viewer.until(`document.body.innerText.includes('Waiting for Broadcast')`, 'viewer room');
+    await viewer.until(`document.body.innerText.includes('Waiting for the host')`, 'viewer room');
     await host.until(`livePc()?.connectionState === 'connected' || document.querySelectorAll('.participant-item').length === 2`, 'viewer in the People list');
   });
   await step('screen share reaches the viewer and plays', async () => {
@@ -191,17 +191,17 @@ try {
     await assertPlaying(viewer);
   });
   await step('viewer microphone reaches the host, and a host mute stops it', async () => {
-    await viewer.click('Muted');
+    await viewer.click('Mic Off');
     await host.until(`(async () => [...(await livePc().getStats()).values()].some((r) => r.type === 'inbound-rtp' && r.kind === 'audio' && r.totalAudioEnergy > 0))()`, 'voice from the viewer');
     await host.click('Mute ');
-    await viewer.until(`[...document.querySelectorAll('.btn-toggle')].some((b) => b.textContent.includes('Muted'))`, 'mic off after host mute');
+    await viewer.until(`[...document.querySelectorAll('.btn-toggle')].some((b) => b.textContent.includes('Mic Off'))`, 'mic off after host mute');
     await host.click('Unmute ');
   });
   await step('turning viewer mics off disables the button', async () => {
     await host.click('Permissions');
     await host.shot('permissions');
     await host.eval(`document.querySelector('.setting-row input').click()`);
-    await viewer.until(`document.body.innerText.includes('Mic Disabled')`, 'disabled mic button');
+    await viewer.until(`document.body.innerText.includes('Mic Not Allowed')`, 'disabled mic button');
     await host.click('Done');
   });
   await step('chat works and stays yours after a reload', async () => {
@@ -228,10 +228,10 @@ try {
   await step('ending the session returns the viewer to the lobby', async () => {
     await host.click('End Session');
     await host.until(`(() => { const b = document.querySelector('[role=alertdialog] .btn-danger'); b?.click(); return !!b; })()`, 'the confirm button');
-    await viewer.until(`document.body.innerText.includes('No broadcasts on your network yet')`, 'viewer back in an empty lobby');
+    await viewer.until(`document.body.innerText.includes('No one is sharing yet')`, 'viewer back in an empty lobby');
   });
   await step('lobby dialogs open', async () => {
-    for (const [button, name] of [['Theme', 'themes'], ['Features', 'features'], ['Peers', 'peers'], ['Help', 'help'], ['Show QR', 'qr'], ['Rename', 'rename']]) {
+    for (const [button, name] of [['Theme', 'themes'], ['Features', 'features'], ['People', 'peers'], ['Help', 'help'], ['Show QR', 'qr'], ['Rename', 'rename']]) {
       await viewer.click(button);
       await viewer.until(`document.querySelector('[role=dialog]')`, name);
       await sleep(350);

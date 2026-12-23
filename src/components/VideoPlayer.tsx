@@ -87,9 +87,9 @@ export function VideoPlayer({
   }, [videoRef, stream, hasStream, muted, onAutoplayBlocked]);
 
   const scaleTitles: Record<ScaleMode, string> = {
-    fit: 'Scale: Fit to Screen',
-    fill: 'Scale: Zoom to Fill',
-    stretch: 'Scale: Stretch to Fill',
+    fit: 'Size: show everything',
+    fill: 'Size: fill, edges may be cut',
+    stretch: 'Size: stretch',
   };
 
   const ScaleIcon = scaleMode === 'fit' ? Monitor : scaleMode === 'fill' ? Search : Expand;
@@ -141,7 +141,7 @@ export function VideoPlayer({
                 e.stopPropagation();
                 onToggleAudioMute?.();
               }}
-              title="Click to unmute live stream audio"
+              title="Turn sound on"
             >
               <VolumeX size={15} color="var(--brand-light)" />
               <span>Sound is off. Click to listen</span>
@@ -152,7 +152,7 @@ export function VideoPlayer({
           <div className="player-controls">
             <div className="dock-status">
               <span className="badge badge-live">
-                {isHost ? 'BROADCASTING' : 'STREAM'}
+                {isHost ? 'SHARING' : 'LIVE'}
               </span>
               <DockResolution fallbackRes={stats?.res} />
             </div>
@@ -164,7 +164,7 @@ export function VideoPlayer({
             </button>
             <button 
               className="btn btn-icon" 
-              title="Show stream statistics"
+              title="Show quality details" aria-label="Show quality details"
               aria-pressed={showStats}
               onClick={onToggleStats}
             >
@@ -187,12 +187,12 @@ export function VideoPlayer({
 
           <div>
             <p className="placeholder-title">
-              {isHost ? 'Ready to Broadcast' : 'Waiting for Broadcast'}
+              {isHost ? 'Ready to share' : 'Waiting for the host'}
             </p>
             <p className="placeholder-desc">
               {isHost 
-                ? (isStartingBroadcast ? 'Opening screen picker...' : 'Select a monitor or application window to begin sharing') 
-                : 'The host has not started streaming their screen yet'}
+                ? (isStartingBroadcast ? 'Opening the screen list…' : 'Choose a screen or a window to show') 
+                : 'The picture appears here when they start sharing'}
             </p>
           </div>
 
@@ -208,7 +208,7 @@ export function VideoPlayer({
               disabled={isStartingBroadcast}
             >
               <Monitor size={15} />
-              <span>{isStartingBroadcast ? 'Opening Picker...' : 'Select Screen to Share'}</span>
+              <span>{isStartingBroadcast ? 'Opening…' : 'Choose What to Share'}</span>
             </button>
           ) : (
             <div className="spinner" role="status" aria-label="Waiting for the host" />

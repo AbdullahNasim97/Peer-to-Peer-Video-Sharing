@@ -61,7 +61,7 @@ export function Header({
             <button 
               className={`nav-btn ${isLobby ? 'active' : ''}`} 
               onClick={isLobby ? undefined : onBack}
-              title="Browse Rooms"
+              title="Rooms near you"
               aria-label="Rooms"
             >
               <Monitor size={15} />
@@ -71,17 +71,17 @@ export function Header({
             <button 
               className={`nav-btn ${isPeersOpen ? 'active' : ''}`} 
               onClick={onTogglePeers}
-              title="Connected LAN Peers"
-              aria-label="Peers"
+              title="People on your network"
+              aria-label="People"
             >
               <Users size={15} />
-              <span>Peers</span>
+              <span>People</span>
             </button>
 
             <button 
               className={`nav-btn ${isChatOpen ? 'active' : ''}`} 
               onClick={onToggleChat}
-              title="Network Chat"
+              title="Chat with everyone on your network"
               aria-label="Chat"
             >
               <MessageSquare size={15} />
@@ -93,7 +93,7 @@ export function Header({
             <button 
               className="nav-btn" 
               onClick={onShowHelp}
-              title="Setup Guide & Tips"
+              title="Setup guide"
               aria-label="Help"
             >
               <HelpCircle size={15} />
@@ -113,7 +113,7 @@ export function Header({
             <button 
               className="nav-btn" 
               onClick={onOpenTheme}
-              title="Change Visual Theme"
+              title="Change colours"
             aria-label="Theme"
             >
               <Palette size={15} />
@@ -138,7 +138,7 @@ export function Header({
           <button 
             className="nav-btn" 
             onClick={onOpenTheme}
-            title="Change Visual Theme"
+            title="Change colours"
             aria-label="Theme"
           >
             <Palette size={15} />

@@ -177,11 +177,11 @@ try {
   await step('web host starts sharing in a locked room', async () => {
     host = await openTab(base);
     await host.fill('#display-name', 'Web Host');
-    await host.click('Continue to Lobby');
+    await host.click('Continue');
     await host.fill('#host-room-name', 'Cozy Dining Room');
     await host.fill('input[type=password]', 'secret');
-    await host.click('Start Broadcasting');
-    await host.until(`document.body.innerText.includes('Ready to Broadcast')`, 'host room');
+    await host.click('Create Room');
+    await host.until(`document.body.innerText.includes('Ready to share')`, 'host room');
     await host.click('Share Screen');
   });
   await step('phone explains when it has no address', async () => {
@@ -234,7 +234,7 @@ try {
     await host.until(`(() => { const b = document.querySelector('[role=alertdialog] .btn-danger'); b?.click(); return !!b; })()`, 'the confirm button');
     await host.until(`document.querySelector('#host-room-name')`, 'the lobby');
     await host.eval(`void (location.hash = 'Phone%20Room')`);
-    await host.until(`document.body.innerText.includes('Waiting for Broadcast')`, 'watching');
+    await host.until(`document.body.innerText.includes('Waiting for the host')`, 'watching');
     assert.equal(await phone.eval('phone.startScreenShare()'), true);
     await assertPlaying(host);
     await phone.eval('phone.stopScreenShare()');

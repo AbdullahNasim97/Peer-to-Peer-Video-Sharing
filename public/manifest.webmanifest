@@ -1,7 +1,7 @@
 {
   "name": "Nearcast — LAN Screen & Audio Mesh",
   "short_name": "Nearcast",
-  "description": "High-Performance Peer-to-Peer LAN Screen & Audio Sharing",
+  "description": "Share your screen and sound with devices on the same network",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#090d16",

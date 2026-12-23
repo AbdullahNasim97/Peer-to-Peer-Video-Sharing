@@ -188,7 +188,7 @@ export default function App() {
                     className="text-input"
                     value={viewerName}
                     onChange={(e) => setViewerName(e.target.value)}
-                    placeholder="e.g. Abdullah's MacBook"
+                    placeholder="e.g. Living Room Laptop"
                     maxLength={NAME_MAX}
                     autoFocus
                   />
@@ -205,15 +205,15 @@ export default function App() {
               </div>
 
               <button type="submit" className="btn btn-primary btn-large welcome-submit" disabled={!viewerName.trim()}>
-                <span>Continue to Lobby</span>
+                <span>Continue</span>
                 <ArrowRight size={16} className="welcome-submit-arrow" />
               </button>
             </form>
 
             <ul className="welcome-facts">
               <li><Wifi size={14} aria-hidden="true" /><span>Works on your local network</span></li>
-              <li><ShieldCheck size={14} aria-hidden="true" /><span>No account, no cloud relay</span></li>
-              <li><Zap size={14} aria-hidden="true" /><span>Direct peer-to-peer video</span></li>
+              <li><ShieldCheck size={14} aria-hidden="true" /><span>No account needed</span></li>
+              <li><Zap size={14} aria-hidden="true" /><span>Video goes straight between devices</span></li>
             </ul>
           </div>
         )}

@@ -12,7 +12,7 @@ interface PeersPopupProps {
 export function PeersPopup({ onClose, peers, selfId }: PeersPopupProps) {
   return (
     <Dialog
-      title="Connected Peers"
+      title="People Online"
       icon={<Users size={18} aria-hidden="true" />}
       onClose={onClose}
       footer={<span className="dialog-note">{peers.length} online</span>}

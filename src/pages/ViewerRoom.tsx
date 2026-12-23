@@ -61,10 +61,10 @@ export function ViewerRoom({ userName }: ViewerRoomProps) {
           if (isMicAllowed) setMicEnabled(!micEnabled);
         }}
         disabled={!isMicAllowed}
-        title={!isMicAllowed ? "Host has disabled viewer mics" : micEnabled ? "Mute Microphone" : "Unmute Microphone"}
+        title={!isMicAllowed ? "The host has turned off viewer microphones" : micEnabled ? "Turn microphone off" : "Turn microphone on"}
       >
         {micEnabled && isMicAllowed ? <Mic size={15} /> : <MicOff size={15} />}
-        <span>{!isMicAllowed ? 'Mic Disabled' : micEnabled ? 'Mic On' : 'Muted'}</span>
+        <span>{!isMicAllowed ? 'Mic Not Allowed' : micEnabled ? 'Mic On' : 'Mic Off'}</span>
       </button>
       {CAN_SET_LATENCY && (
         <select

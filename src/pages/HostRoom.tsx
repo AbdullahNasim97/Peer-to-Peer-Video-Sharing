@@ -61,11 +61,11 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
       <button
         className={`btn btn-toggle ${micEnabled ? 'is-on' : 'is-off'}`}
         onClick={() => setMicEnabled(!micEnabled)}
-        title={micEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
+        title={micEnabled ? 'Turn microphone off' : 'Turn microphone on'}
         aria-pressed={micEnabled}
       >
         {micEnabled ? <Mic size={15} /> : <MicOff size={15} />}
-        <span>{micEnabled ? 'Mic On' : 'Muted'}</span>
+        <span>{micEnabled ? 'Mic On' : 'Mic Off'}</span>
       </button>
 
       {!localStream ? (
@@ -75,7 +75,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           disabled={isStartingBroadcast}
         >
           <Monitor size={15} />
-          <span>{isStartingBroadcast ? 'Starting...' : 'Share Screen'}</span>
+          <span>{isStartingBroadcast ? 'Starting…' : 'Share Screen'}</span>
         </button>
       ) : (
         <button className="btn btn-danger" onClick={stopBroadcast}>
@@ -103,7 +103,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
         >
           <option value={480}>480p</option>
           <option value={720}>720p HD</option>
-          <option value={1080}>1080p FHD</option>
+          <option value={1080}>1080p Full HD</option>
         </select>
         <select
           id="host-fps"

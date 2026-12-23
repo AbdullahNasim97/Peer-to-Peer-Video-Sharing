@@ -71,6 +71,20 @@ async function launch(exe, name, args, pageUrl) {
   };
 }
 
+/** Runs code in the desktop app's main process. */
+async function mainProcess(expression) {
+  const url = app.log().match(/Debugger listening on (ws:\S+)/)?.[1];
+  assert.ok(url, 'main process debugger');
+  const ws = new WebSocket(url);
+  await new Promise((r) => { ws.onopen = r; });
+  const reply = new Promise((r) => { ws.onmessage = ({ data }) => r(JSON.parse(data)); });
+  ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+  const { result } = await reply;
+  ws.close();
+  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description);
+  return result.result.value;
+}
+
 let failed = 0;
 async function step(name, fn) {
   try {
@@ -86,7 +100,7 @@ let app;
 let viewer;
 try {
   await step('the packaged app starts its server and opens the page', async () => {
-    app = await launch(APP, 'app', [], 'https://127.0.0.1:3001');
+    app = await launch(APP, 'app', ['--inspect=0'], 'https://127.0.0.1:3001');
     await app.until(`document.querySelector('#display-name, #host-room-name')`, 'the lobby');
     assert.ok(fs.existsSync(path.join(work, 'app', 'certs', 'cert.pem')), 'certificate in the user data folder');
   });
@@ -96,16 +110,16 @@ try {
   await step('the host creates a room', async () => {
     if (await app.run(`!!document.querySelector('#display-name')`)) {
       await app.fill('#display-name', 'Desktop Host');
-      await app.click('Continue to Lobby');
+      await app.click('Continue');
     }
     await app.fill('#host-room-name', 'Desktop Room');
-    await app.click('Start Broadcasting');
-    await app.until(`document.body.innerText.includes('Ready to Broadcast')`, 'host room');
+    await app.click('Create Room');
+    await app.until(`document.body.innerText.includes('Ready to share')`, 'host room');
   });
   await step('a browser joins over the HTTP port', async () => {
     viewer = await launch(CHROME, 'viewer', ['--headless=new', '--no-first-run', '--mute-audio', 'http://127.0.0.1:3002/#Desktop%20Room'], 'http://127.0.0.1:3002');
     await viewer.fill('#display-name', 'Viewer').catch(() => {});
-    await viewer.until(`document.body.innerText.includes('Waiting for Broadcast')`, 'viewer room');
+    await viewer.until(`document.body.innerText.includes('Waiting for the host')`, 'viewer room');
   });
   await step('sharing a real screen reaches the viewer', async () => {
     await app.click('Share Screen');
@@ -117,18 +131,33 @@ try {
     await viewer.until(`${frames} > ${before}`, 'frames to advance');
     return viewer.run(`(() => { const v = document.querySelector('video'); return v.videoWidth + 'x' + v.videoHeight + ', audio tracks: ' + v.srcObject.getAudioTracks().length; })()`);
   });
+  await step('a chat link opens in the system browser, not in the app', async () => {
+    // Recorded instead of really opened.
+    await mainProcess(`{ const { shell } = process.mainModule.require('electron'); globalThis.opened = []; shell.openExternal = async (u) => { opened.push(u); }; }`);
+    await app.fill('.chat-input', 'see https://example.com/page');
+    await app.click('Send message');
+    await app.until(`document.querySelector('.chat-text a')`, 'the link');
+    await app.run(`document.querySelector('.chat-text a').click()`);
+    await sleep(500);
+    assert.equal(await mainProcess('opened.join()'), 'https://example.com/page');
+    assert.equal(await mainProcess(`process.mainModule.require('electron').BrowserWindow.getAllWindows().length`), 1);
+    assert.ok((await app.run('location.href')).startsWith('https://127.0.0.1:3001/'));
+  });
+  await step('closing the window in a room asks first, and "Stay" keeps the room', async () => {
+    await mainProcess(`{ const { dialog } = process.mainModule.require('electron'); globalThis.asked = 0; globalThis.answer = 1; dialog.showMessageBoxSync = () => { asked += 1; return answer; }; }`);
+    await mainProcess(`process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].close()`);
+    await sleep(800);
+    assert.equal(await mainProcess('asked'), 1);
+    assert.equal(await app.run(`document.querySelectorAll('.participant-item').length`), 2);
+  });
 } finally {
   const exited = (p, ms) => Promise.race([
     p.child.exitCode !== null || new Promise((r) => p.child.once('exit', () => r(true))),
     sleep(ms).then(() => false),
   ]);
   if (app) {
-    // While in a room, a "Leave the room?" box opens instead (not clickable from here).
-    await step('ending the session and closing the window stops the app and its server', async () => {
-      await app.click('End Session');
-      await app.until(`(() => { const b = document.querySelector('[role=alertdialog] .btn-danger'); b?.click(); return !!b; })()`, 'the confirm button');
-      await app.until(`document.querySelector('#host-room-name')`, 'the lobby');
-      app.run('window.close()').catch(() => {});
+    await step('"Leave and close" stops the app and its server', async () => {
+      await mainProcess(`answer = 0; setTimeout(() => process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].close(), 100); 0`);
       assert.ok(await exited(app, 20_000), 'still running after 20 seconds');
       await assert.rejects(fetch('http://127.0.0.1:3002/api/network-info'));
     });

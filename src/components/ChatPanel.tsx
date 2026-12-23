@@ -56,17 +56,7 @@ export function ChatPanel({ messages, onSend, allowLinks = true, heading = 'Room
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  const decodeEntities = (str: string) => {
-    return str
-      .replace(/&amp;/g, '&')
-      .replace(/&#39;/g, "'")
-      .replace(/&quot;/g, '"')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>');
-  };
-
-  const renderTextWithLinks = (rawText: string) => {
-    const text = decodeEntities(rawText);
+  const renderTextWithLinks = (text: string) => {
     const urlPattern = /(https?:\/\/[^\s]+)/gi;
     
     if (!allowLinks) {

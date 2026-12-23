@@ -45,7 +45,7 @@ export function Lobby({ rooms }: LobbyProps) {
     e.preventDefault();
     if (!joinRoomId.trim()) return;
     joinRoom(joinRoomId.trim(), joinRoomPass.trim());
-    notify(`Connecting to ${joinRoomId.trim()}...`, 'info');
+    notify(`Joining ${joinRoomId.trim()}...`, 'info');
   };
 
   return (
@@ -62,8 +62,8 @@ export function Lobby({ rooms }: LobbyProps) {
                     <Radio size={16} />
                   </div>
                   <div>
-                    <h3 className="panel-title">Host a Broadcast</h3>
-                    <p className="panel-desc">Share your screen or application window across your LAN</p>
+                    <h3 className="panel-title">Share Your Screen</h3>
+                    <p className="panel-desc">Let people on the same network watch</p>
                   </div>
                 </div>
               </div>
@@ -81,7 +81,7 @@ export function Lobby({ rooms }: LobbyProps) {
                     onChange={(e) => setNewRoomId(e.target.value)}
                     aria-describedby="host-room-hint"
                   />
-                  <span id="host-room-hint" className="form-hint">Leave blank for a random name.</span>
+                  <span id="host-room-hint" className="form-hint">Leave empty and we pick a name.</span>
                 </div>
 
                 <div className="form-group">
@@ -91,7 +91,7 @@ export function Lobby({ rooms }: LobbyProps) {
                       id="host-room-pass"
                       type="password"
                       className="clean-input"
-                      placeholder="Require password to watch"
+                      placeholder="Anyone can join if empty"
                       value={newRoomPass}
                       onChange={(e) => setNewRoomPass(e.target.value)}
                     />
@@ -101,15 +101,15 @@ export function Lobby({ rooms }: LobbyProps) {
 
                 <button type="submit" className="btn btn-primary clean-action-btn">
                   <Radio size={15} />
-                  <span>Start Broadcasting</span>
+                  <span>Create Room</span>
                 </button>
               </form>
 
               {/* Mobile Pairing Quick Action */}
               <div className="pairing-callout">
                 <div className="pairing-callout-text">
-                  <span className="pairing-title">Mobile Pairing</span>
-                  <span className="pairing-desc">Scan a QR code to watch on your phone or tablet</span>
+                  <span className="pairing-title">Watch on a Phone</span>
+                  <span className="pairing-desc">Scan a code with your phone or tablet</span>
                 </div>
                 <button 
                   type="button" 
@@ -130,8 +130,8 @@ export function Lobby({ rooms }: LobbyProps) {
                     <ArrowRight size={16} />
                   </div>
                   <div>
-                    <h3 className="panel-title">Direct Join</h3>
-                    <p className="panel-desc">Connect directly to an existing room name</p>
+                    <h3 className="panel-title">Join by Name</h3>
+                    <p className="panel-desc">Type the room name the host gave you</p>
                   </div>
                 </div>
               </div>
@@ -169,12 +169,12 @@ export function Lobby({ rooms }: LobbyProps) {
                     <MonitorPlay size={16} />
                   </div>
                   <div>
-                    <h3 className="panel-title">Active Broadcasts</h3>
-                    <p className="panel-desc">Discovered sessions on your local subnet</p>
+                    <h3 className="panel-title">Rooms Near You</h3>
+                    <p className="panel-desc">Everyone sharing on your network</p>
                   </div>
                 </div>
                 <span className="clean-count-badge">
-                  {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'} online
+                  {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'}
                 </span>
               </div>
 
@@ -184,25 +184,25 @@ export function Lobby({ rooms }: LobbyProps) {
                     <div className="skeleton-card" aria-hidden="true" />
                     <div className="skeleton-card" aria-hidden="true" style={{ opacity: 0.7 }} />
                     <div className="skeleton-card" aria-hidden="true" style={{ opacity: 0.4 }} />
-                    <span className="sr-only" role="status">Connecting to the signaling server…</span>
+                    <span className="sr-only" role="status">Connecting…</span>
                   </>
                 ) : rooms.length === 0 ? (
                   <div className="clean-empty-state">
                     <div className="empty-icon-circle">
                       <MonitorPlay size={22} />
                     </div>
-                    <p className="empty-title">No broadcasts on your network yet</p>
+                    <p className="empty-title">No one is sharing yet</p>
                     <p className="empty-desc">
                       New rooms appear here automatically. Nothing to refresh.
                     </p>
                     <ol className="empty-steps">
-                      <li><span className="step-num">1</span><span>Someone on the same Wi-Fi starts a broadcast</span></li>
+                      <li><span className="step-num">1</span><span>Someone on the same Wi-Fi starts sharing</span></li>
                       <li><span className="step-num">2</span><span>It shows up in this list within a second</span></li>
-                      <li><span className="step-num">3</span><span>Press Connect to watch and chat</span></li>
+                      <li><span className="step-num">3</span><span>Press Join to watch and chat</span></li>
                     </ol>
                     <span className="empty-listening">
                       <span className="listening-dot" />
-                      Listening for broadcasts
+                      Looking for rooms
                     </span>
                   </div>
                 ) : (
@@ -216,12 +216,12 @@ export function Lobby({ rooms }: LobbyProps) {
                         <div className="room-card-title-row">
                           <h4 className="room-card-name">{room.id}</h4>
                           {room.isLocked && (
-                            <span className="room-lock-tag" title="Password Protected">
+                            <span className="room-lock-tag" title="Needs a password">
                               <Lock size={12} />
                             </span>
                           )}
                           <span className={room.isBroadcasting ? "badge badge-live" : "badge"}>
-                            {room.isBroadcasting ? 'LIVE' : 'LOBBY'}
+                            {room.isBroadcasting ? 'LIVE' : 'NOT SHARING YET'}
                           </span>
                         </div>
                         <div className="room-card-meta">
@@ -245,10 +245,10 @@ export function Lobby({ rooms }: LobbyProps) {
                           className="btn btn-primary"
                           onClick={() => {
                             joinRoom(room.id, roomListPass[room.id]);
-                            notify(`Connecting to ${room.id}...`, 'info');
+                            notify(`Joining ${room.id}...`, 'info');
                           }}
                         >
-                          <span>Connect</span>
+                          <span>Join</span>
                           <ArrowRight size={13} />
                         </button>
                       </div>
@@ -264,12 +264,10 @@ export function Lobby({ rooms }: LobbyProps) {
         <footer className="clean-footer-bar">
           <div className="footer-left">
             <span className={`status-dot ${isConnected ? 'green' : 'red'}`} />
-            <span className="footer-text">{isConnected ? 'Signaling server online' : 'Signaling server offline, reconnecting…'}</span>
-            <span className="footer-sep" aria-hidden="true">•</span>
-            <span className="footer-muted">Direct Peer-to-Peer Mesh</span>
+            <span className="footer-text">{isConnected ? 'Connected' : 'Connection lost, reconnecting…'}</span>
           </div>
           <div className="footer-right">
-            <span className="footer-muted">Zero Cloud Relay • End-to-End Local</span>
+            <span className="footer-muted">Your screen goes straight to viewers, never through the cloud</span>
           </div>
         </footer>
       </div>
