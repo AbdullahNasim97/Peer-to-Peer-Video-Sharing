@@ -106,6 +106,24 @@ try {
       await viewer.until(`!document.querySelector('[role=dialog]')`, `${name} to close`);
     }
   });
+  await step('something is shown at every stage of loading', async () => {
+    const tab = await openTab('about:blank');
+    await tab.block(['*/assets/*.js']);
+    await tab.go(base);
+    await tab.until(`document.querySelector('#root')?.innerText.trim()`, 'the start-up screen');
+    await tab.shot('loading-start');
+    await tab.block(['*socket.io*']);
+    await tab.reload();
+    await tab.until(`document.querySelectorAll('.skeleton-card').length === 3`, 'the room list placeholders');
+    await tab.shot('loading-lobby');
+    await tab.eval(`void (location.hash = 'Some%20Room')`);
+    await tab.until(`document.querySelector('.room-skeleton')`, 'the room placeholder');
+    await tab.shot('loading-room');
+    await tab.eval(`history.replaceState(null, '', location.pathname)`);
+    await tab.block([]);
+    await tab.reload();
+    await tab.until(`document.body.innerText.includes('No one is sharing yet') && !document.querySelector('.skeleton-card')`, 'the real list');
+  });
   await step('nothing is loaded from the internet, and there are no page errors', async () => {
     assert.ok(await viewer.eval(`[...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded')`), 'Inter font not loaded');
     assert.deepEqual([...outside], []);

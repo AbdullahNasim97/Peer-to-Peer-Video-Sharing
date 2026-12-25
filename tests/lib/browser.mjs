@@ -91,6 +91,8 @@ export async function openTab(url) {
   const tab = {
     size: (width, height) => s('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 }),
     go: (to) => s('Page.navigate', { url: to }),
+    /** Makes matching addresses fail, to see what is shown while something loads. */
+    block: (urls) => s('Network.setBlockedURLs', { urls }),
     reload: () => s('Page.reload'),
     eval: async (expression) => {
       const r = await s('Runtime.evaluate', { expression: `(async () => (${expression}))()`, awaitPromise: true, returnByValue: true, userGesture: true });

@@ -18,6 +18,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      SHOTS: screenshots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +38,7 @@ jobs:
         run: npx electron-builder --linux AppImage --publish never
       - name: Test the desktop app
         run: |
+          sudo apt-get update
           sudo apt-get install -y xvfb pulseaudio
           pulseaudio --start --exit-idle-time=-1 || true
           pactl load-module module-null-sink || true
@@ -45,4 +48,10 @@ jobs:
         with:
           name: Nearcast-Linux
           path: dist-electron/*.AppImage
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screenshots
+          path: screenshots
           if-no-files-found: ignore
