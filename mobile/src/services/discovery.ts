@@ -9,7 +9,8 @@ import { RTCPeerConnection } from 'react-native-webrtc';
 
 const PORT = 3002;
 const PARALLEL = 48;
-const TIMEOUT_MS = 1500;
+/** How long to wait for an answer: the second round is for busy phones and slow Wi-Fi. */
+const TIMEOUTS_MS = [1200, 3000];
 
 export interface FoundComputer {
   name: string;
@@ -42,9 +43,9 @@ async function ownAddresses(): Promise<string[]> {
   return [...found];
 }
 
-async function ask(ip: string): Promise<FoundComputer | null> {
+async function ask(ip: string, timeoutMs: number): Promise<FoundComputer | null> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`http://${ip}:${PORT}/api/network-info`, { signal: controller.signal });
     const info = await res.json();
@@ -63,11 +64,17 @@ export async function findComputers(onFound: (computer: FoundComputer) => void, 
   const networks = [...new Set(own.map((ip) => ip.replace(/\d+$/, '')))].slice(0, 3);
   const targets = networks.flatMap((net) => Array.from({ length: 254 }, (_, i) => `${net}${i + 1}`))
     .filter((ip) => !own.includes(ip));
-  let next = 0;
-  await Promise.all(Array.from({ length: PARALLEL }, async () => {
-    while (next < targets.length && !isCancelled()) {
-      const computer = await ask(targets[next++]);
-      if (computer && !isCancelled()) onFound(computer);
-    }
-  }));
+  let found = false;
+  for (const timeoutMs of TIMEOUTS_MS) {
+    if (found || isCancelled()) return;
+    let next = 0;
+    await Promise.all(Array.from({ length: PARALLEL }, async () => {
+      while (next < targets.length && !isCancelled()) {
+        const computer = await ask(targets[next++], timeoutMs);
+        if (!computer || isCancelled()) continue;
+        found = true;
+        onFound(computer);
+      }
+    }));
+  }
 }

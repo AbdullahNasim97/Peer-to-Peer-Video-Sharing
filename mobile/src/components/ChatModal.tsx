@@ -34,6 +34,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   onSendMessage,
 }) => {
   const [inputText, setInputText] = useState('');
+  const inputRef = useRef<TextInput>(null);
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
@@ -44,10 +45,12 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   }, [visible, messages.length]);
 
-  /** The keyboard's own text wins: on a busy phone the state can be a few letters behind. */
+  // The box keeps its own text (no `value`): setting it back after every letter
+  // drops letters on a slow phone.
   const handleSend = (typed: string = inputText) => {
     if (!typed.trim()) return;
     onSendMessage(typed.trim());
+    inputRef.current?.clear();
     setInputText('');
   };
 
@@ -125,7 +128,8 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               style={styles.input}
               placeholder="Type a message..."
               placeholderTextColor={theme.colors.textMuted}
-              value={inputText}
+              ref={inputRef}
+              blurOnSubmit={false}
               onChangeText={setInputText}
               onSubmitEditing={(e) => handleSend(e.nativeEvent.text)}
               returnKeyType="send"
