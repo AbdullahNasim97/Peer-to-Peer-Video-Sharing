@@ -2616,3 +2616,6 @@
 .nearby-computer:hover { border-color: var(--brand); }
 .nearby-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nearby-open { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 0.78rem; }
+
+.dialog-body > .form-group + .form-group { margin-top: 12px; }
+.dialog-body > .form-group + .dialog-text { margin-top: 16px; }
