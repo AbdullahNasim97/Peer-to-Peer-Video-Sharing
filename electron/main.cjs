@@ -137,27 +137,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     let selectedSourceId = null;
 
-    /**
-     * Screens and windows that can be shared. On Linux with X11 the first try
-     * sometimes comes back without the screens, or not at all, so it is repeated.
-     */
-    async function listSources() {
-      const get = () => desktopCapturer.getSources({ types: ['screen', 'window'] });
-      if (!isLinux || systemPicker) return get();
-      let sources = [];
-      for (let attempt = 1; attempt <= 4; attempt++) {
-        const late = new Promise((resolve) => { setTimeout(resolve, 4000, null); });
-        const found = await Promise.race([get().catch(() => null), late]);
-        if (found?.some((s) => s.id.startsWith('screen'))) return found;
-        console.warn(`[Capture] Try ${attempt}: ${found ? 'no screens listed' : 'no answer'}`);
-        if (found?.length) sources = found;
-      }
-      return sources;
-    }
-
     ipcMain.handle('get-desktop-sources', async (event) => {
       if (!fromOurPage(event)) return [];
-      const sources = await listSources();
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
       return sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() }));
     });
 
@@ -170,7 +152,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
       let sources = [];
       try {
-        sources = await listSources();
+        sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
       } catch { /* the system picker was cancelled */ }
       // Wayland already asked: what comes back is what the person chose.
       if (systemPicker) return callback(sources[0] ? { video: sources[0], audio: loopback } : {});

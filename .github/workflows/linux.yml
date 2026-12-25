@@ -39,10 +39,16 @@ jobs:
       - name: Test the desktop app
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb pulseaudio
-          pulseaudio --start --exit-idle-time=-1 || true
-          pactl load-module module-null-sink || true
-          xvfb-run -a -s "-screen 0 1280x800x24" npm run test:desktop
+          sudo apt-get install -y xvfb openbox pulseaudio x11-apps
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink
+          Xvfb :9 -screen 0 1280x800x24 &
+          sleep 2
+          export DISPLAY=:9
+          # Listing the screens hangs in Chromium without a window manager.
+          openbox &
+          xclock -update 1 & # something that moves
+          npm run test:desktop
       - uses: actions/upload-artifact@v4
         if: always()
         with:
