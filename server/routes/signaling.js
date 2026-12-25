@@ -132,6 +132,8 @@ export function createSignaling(io, options = {}) {
       stream.timer.unref?.();
       emitRoomState(room);
     }).catch((err) => {
+      // The share may simply have ended, or OBS taken over, while the relay was loading.
+      if (!room.stream || room.stream.relay) return;
       room.stream = null;
       room.relayFailed = true;
       log(`[Relay] Not available: ${err?.message ?? err}`);

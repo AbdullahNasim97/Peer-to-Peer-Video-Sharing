@@ -35,6 +35,15 @@ Complete technical and architectural documentation is maintained in the [`docume
 - **Hardware Acceleration**: Automatic NVENC/hardware encoder detection.
 - **Zero Configuration**: LAN auto-discovery with QR code pairing for instant mobile connection.
 
+### 👥 Larger Rooms
+- With up to three viewers the picture goes directly to each of them. From the fourth on, the host sends one copy to the server, which passes it on without re-encoding.
+
+### 🎬 OBS Input
+- In your room, choose **Use OBS** and copy the address and key into OBS (Settings > Stream > Service: WHIP).
+
+### 🔎 Finding Computers
+- The phone app searches the Wi-Fi for computers running Nearcast (TCP port 3002). Computers list each other in the lobby (UDP port 3003).
+
 ### 💻 Native Desktop Integration (Electron)
 - Window-specific and full-monitor desktop capturing with system loopback audio.
 
@@ -78,7 +87,13 @@ npm run electron:dev
 # Desktop app for Windows: writes "dist-electron/Nearcast <version>.exe".
 # It runs its own server; do not start `npm run server` as well.
 npm run electron:build
+
+# Desktop app for Linux (run this on Linux): writes an AppImage
+npm run build && npx electron-builder --linux AppImage
 ```
+
+GitHub Actions also builds the Linux app on every push; the file is under
+"Artifacts" on the run's page.
 
 If `electron:build` stops with "Cannot create symbolic link", turn on Windows
 Developer Mode (Settings > For developers) or run it once as administrator.
@@ -89,8 +104,9 @@ electron-builder needs that to unpack its tools.
 ```bash
 npm test               # server and settings
 npm run test:e2e       # two browser tabs with a real WebRTC share (needs npm run build)
+npm run test:relay     # many viewers and OBS input
 npm run test:phone     # the phone app's connection code against the web app
-npm run test:desktop   # the packaged Windows app with a real screen share
+npm run test:desktop   # the packaged Windows or Linux app with a real screen share
 ```
 
 Ports can be changed with `PORT` (HTTPS) and `HTTP_PORT`. Phones need the **https** address if they want to use the microphone; browsers only allow the mic on secure pages.
