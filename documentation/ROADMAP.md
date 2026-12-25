@@ -32,7 +32,7 @@ Here is the current progress of the application's development.
 - 🔴 Replace synchronous browser `prompt()` with inline accessible modals.
 
 ## Upcoming Production Features
-- ⬜ Complete UI redesign from "AI Slop" glassmorphism to modern Linear/Parsec-style engineering utility.
+- ⬜ Complete UI redesign
 - ⬜ Implement mDNS/ZeroConf network discovery (broadcast app presence on LAN without manual IP discovery).
 - ⬜ Selective Forwarding Unit (SFU) or Tree-Relay architecture to prevent Wi-Fi saturation beyond 4 peers.
 - ⬜ Multi-platform native builds (Windows, macOS, Linux, Android/iOS via Capacitor).
