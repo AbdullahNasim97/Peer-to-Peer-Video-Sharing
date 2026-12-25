@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BarChart2, Expand, Maximize2, Monitor, Search, Radio, VolumeX } from 'lucide-react';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { StatsOverlay } from './StatsOverlay';
@@ -12,6 +12,8 @@ interface VideoPlayerProps {
   stream?: MediaStream | null;
   /** Whether there is an active stream to show */
   hasStream: boolean;
+  /** Someone is sharing, even if the picture has not arrived yet. */
+  isBroadcasting?: boolean;
   isHost: boolean;
   muted?: boolean;
   scaleMode: ScaleMode;
@@ -49,6 +51,7 @@ export function VideoPlayer({
   videoRef,
   stream,
   hasStream,
+  isBroadcasting = false,
   isHost,
   muted = false,
   scaleMode,
@@ -63,6 +66,10 @@ export function VideoPlayer({
   onAutoplayBlocked,
 }: VideoPlayerProps) {
   const { toggleFullscreen } = useFullscreen(CONTAINER_ID);
+
+  // Which stream has shown its first frame; until then the player says it is loading.
+  const [shown, setShown] = useState<MediaStream | null>(null);
+  const isLoading = hasStream ? shown !== stream : isBroadcasting && !isHost;
 
   // Directly and reliably bind stream to video element whenever stream changes or video mounts
   useEffect(() => {
@@ -125,11 +132,18 @@ export function VideoPlayer({
             onLoadedMetadata={(e) => {
               (e.target as HTMLVideoElement).play().catch(() => {});
             }}
+            onLoadedData={() => setShown(stream ?? null)}
             onCanPlay={(e) => {
               (e.target as HTMLVideoElement).play().catch(() => {});
             }}
             className={`video-player scale-${scaleMode}`}
           />
+
+          {isLoading && !isHost && (
+            <div className="video-loading skeleton-block" role="status">
+              <span className="loading-label"><span className="spinner" aria-hidden="true" />Loading the picture…</span>
+            </div>
+          )}
 
           {showStats && <StatsOverlay stats={stats} isHost={isHost} />}
 
@@ -176,6 +190,11 @@ export function VideoPlayer({
           </div>
         </div>
       ) : (
+        isLoading ? (
+        <div className="video-loading skeleton-block" role="status">
+          <span className="loading-label"><span className="spinner" aria-hidden="true" />Loading the picture…</span>
+        </div>
+        ) : (
         <div className="placeholder-inner">
           <div className="placeholder-icon">
             {isHost ? (
@@ -214,6 +233,7 @@ export function VideoPlayer({
             <div className="spinner" role="status" aria-label="Waiting for the host" />
           )}
         </div>
+        )
       )}
     </div>
   );

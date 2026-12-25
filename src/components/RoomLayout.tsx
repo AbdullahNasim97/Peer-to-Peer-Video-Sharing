@@ -81,6 +81,7 @@ export function RoomLayout({
           videoRef={videoRef}
           stream={stream}
           hasStream={hasStream}
+          isBroadcasting={roomState.isBroadcasting}
           isHost={isHost}
           muted={isHost ? true : isAudioMuted} // Local echo suppression for host, dynamic mute state for viewer
           scaleMode={scaleMode}

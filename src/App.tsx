@@ -7,6 +7,7 @@ import { Header } from './components/Header';
 import { Lobby } from './pages/Lobby';
 import { HostRoom } from './pages/HostRoom';
 import { ViewerRoom } from './pages/ViewerRoom';
+import { RoomSkeleton } from './components/RoomSkeleton';
 import { ModalManager } from './components/ModalManager';
 import { InputDialogModal } from './components/InputDialogModal';
 import { ThemeSelectorModal } from './components/ThemeSelectorModal';
@@ -54,6 +55,7 @@ export default function App() {
     roomState, 
     joinRoom,
     leaveRoom, 
+    pendingRoom,
     banInfo,
     clearBan,
     sourcePicker,
@@ -69,6 +71,10 @@ export default function App() {
   const attemptedRoom = useRef('');
   const roomId = roomState?.id;
   const role: Role = roomId ? 'room' : screen;
+
+  // Opening a room link: show the room's outline instead of flashing the lobby.
+  const linkedRoom = roomId ? '' : readHashRoom();
+  const isOpeningLink = !!linkedRoom && (!sessionReady || pendingRoom === linkedRoom);
 
   // Entering or leaving a room closes the lobby panels.
   const [lastRoomId, setLastRoomId] = useState(roomId);
@@ -218,7 +224,7 @@ export default function App() {
           </div>
         )}
 
-        {role === 'lobby' && <Lobby rooms={lobbyState.rooms} />}
+        {role === 'lobby' && (isOpeningLink ? <RoomSkeleton name={linkedRoom} /> : <Lobby rooms={lobbyState.rooms} />)}
 
         {role === 'room' && roomState && (
           isHost ? <HostRoom userName={viewerName} onRequestLeave={handleBack} /> : <ViewerRoom userName={viewerName} />

@@ -8,8 +8,8 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
-import { useNotification } from '../context/NotificationContext';
 import { useSignaling } from '../context/SignalingContext';
+import { NearbyComputers } from '../components/NearbyComputers';
 import { QRCodeModal } from '../components/QRCodeModal';
 
 interface LobbyRoom {
@@ -24,9 +24,10 @@ interface LobbyProps {
 }
 
 export function Lobby({ rooms }: LobbyProps) {
-  const { createRoom, joinRoom } = useRoom();
-  const { notify } = useNotification();
-  const { isConnected } = useSignaling();
+  const { createRoom, joinRoom, pendingRoom } = useRoom();
+  const { isConnected, lobbyReady, wasConnected } = useSignaling();
+  const [creating, setCreating] = useState(false);
+  const busy = pendingRoom !== null;
   
   const [newRoomId, setNewRoomId] = useState('');
   const [newRoomPass, setNewRoomPass] = useState('');
@@ -38,14 +39,15 @@ export function Lobby({ rooms }: LobbyProps) {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const finalRoomName = newRoomId.trim() || `stream-${Math.floor(1000 + Math.random() * 9000)}`;
+    setCreating(true);
     createRoom(finalRoomName, newRoomPass.trim());
   };
 
   const handleManualJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!joinRoomId.trim()) return;
+    setCreating(false);
     joinRoom(joinRoomId.trim(), joinRoomPass.trim());
-    notify(`Joining ${joinRoomId.trim()}...`, 'info');
   };
 
   return (
@@ -99,9 +101,9 @@ export function Lobby({ rooms }: LobbyProps) {
                   </div>
                 </div>
 
-                <button type="submit" className="btn btn-primary clean-action-btn">
-                  <Radio size={15} />
-                  <span>Create Room</span>
+                <button type="submit" className="btn btn-primary clean-action-btn" disabled={busy || !isConnected} aria-busy={busy && creating}>
+                  {busy && creating ? <span className="spinner small" aria-hidden="true" /> : <Radio size={15} />}
+                  <span>{busy && creating ? 'Creating…' : 'Create Room'}</span>
                 </button>
               </form>
 
@@ -153,7 +155,8 @@ export function Lobby({ rooms }: LobbyProps) {
                   value={joinRoomPass}
                   onChange={(e) => setJoinRoomPass(e.target.value)}
                 />
-                <button type="submit" className="btn btn-secondary" disabled={!joinRoomId.trim()}>
+                <button type="submit" className="btn btn-secondary" disabled={!joinRoomId.trim() || busy || !isConnected}>
+                  {busy && !creating && pendingRoom === joinRoomId.trim() && <span className="spinner small" aria-hidden="true" />}
                   <span>Join</span>
                 </button>
               </form>
@@ -174,12 +177,12 @@ export function Lobby({ rooms }: LobbyProps) {
                   </div>
                 </div>
                 <span className="clean-count-badge">
-                  {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'}
+                  {lobbyReady ? `${rooms.length} ${rooms.length === 1 ? 'room' : 'rooms'}` : '…'}
                 </span>
               </div>
 
               <div className="clean-room-list">
-                {!isConnected ? (
+                {!lobbyReady ? (
                   <>
                     <div className="skeleton-card" aria-hidden="true" />
                     <div className="skeleton-card" aria-hidden="true" style={{ opacity: 0.7 }} />
@@ -243,19 +246,24 @@ export function Lobby({ rooms }: LobbyProps) {
                         <button
                           type="button"
                           className="btn btn-primary"
+                          disabled={busy}
+                          aria-busy={!creating && pendingRoom === room.id}
                           onClick={() => {
+                            setCreating(false);
                             joinRoom(room.id, roomListPass[room.id]);
-                            notify(`Joining ${room.id}...`, 'info');
                           }}
                         >
-                          <span>Join</span>
-                          <ArrowRight size={13} />
+                          <span>{!creating && pendingRoom === room.id ? 'Joining…' : 'Join'}</span>
+                          {!creating && pendingRoom === room.id
+                            ? <span className="spinner small" aria-hidden="true" />
+                            : <ArrowRight size={13} />}
                         </button>
                       </div>
                     </div>
                   ))
                 )}
               </div>
+              <NearbyComputers />
             </div>
           </div>
         </div>
@@ -263,8 +271,8 @@ export function Lobby({ rooms }: LobbyProps) {
         {/* Clean, Honest Bottom Status Bar */}
         <footer className="clean-footer-bar">
           <div className="footer-left">
-            <span className={`status-dot ${isConnected ? 'green' : 'red'}`} />
-            <span className="footer-text">{isConnected ? 'Connected' : 'Connection lost, reconnecting…'}</span>
+            <span className={`status-dot ${isConnected ? 'green' : wasConnected ? 'red' : ''}`} />
+            <span className="footer-text">{isConnected ? 'Connected' : wasConnected ? 'Connection lost, reconnecting…' : 'Connecting…'}</span>
           </div>
           <div className="footer-right">
             <span className="footer-muted">Your screen goes straight to viewers, never through the cloud</span>

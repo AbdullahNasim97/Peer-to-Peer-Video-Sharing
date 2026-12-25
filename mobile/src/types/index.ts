@@ -28,6 +28,9 @@ export interface RoomState {
   participants: RoomParticipant[];
   isBroadcasting: boolean;
   broadcasterId: string | null;
+  /** Set while the computer passes the picture on (many viewers, or OBS). */
+  relayId?: string | null;
+  source?: 'screen' | 'obs';
   settings: RoomSettings;
 }
 

@@ -65,7 +65,7 @@ function QRCodeDialog({ onClose }: { onClose: () => void }) {
         )}
 
         {ips === null ? (
-          <p className="dialog-empty">Looking up network addresses…</p>
+          <div className="skeleton-card qr-skeleton" role="status" aria-label="Looking up network addresses" />
         ) : (
           <>
             {ips.length > 1 && (

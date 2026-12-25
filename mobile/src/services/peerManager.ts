@@ -11,7 +11,7 @@ import {
   mediaDevices,
 } from 'react-native-webrtc';
 import { signalingService } from './signalingService';
-import type { StreamStats } from '../types';
+import type { RoomState, StreamStats } from '../types';
 
 const RTC_CONFIG = {
   iceServers: [
@@ -20,6 +20,9 @@ const RTC_CONFIG = {
   ],
   iceCandidatePoolSize: 0,
 };
+
+/** The part of the room state that tells where the picture comes from. */
+type RelayInfo = Pick<RoomState, 'relayId' | 'broadcasterId' | 'hostId' | 'source'>;
 
 type TrackCallback = (peerId: string, stream: MediaStream) => void;
 type StateCallback = (peerId: string, state: string) => void;
@@ -35,6 +38,8 @@ class MobilePeerManager {
   private localScreenStream: MediaStream | null = null;
   private isMicMuted: boolean = true;
   private myId: string = '';
+  /** The computer's relay, when it passes the picture on. It only answers offers. */
+  private relay: { id: string; live: boolean; sends: boolean } | null = null;
   /** Peers with an offer of ours still being created. */
   private makingOffer: Set<string> = new Set();
   /** Peers we must offer to again once the connection is stable. */
@@ -226,9 +231,12 @@ class MobilePeerManager {
   }
 
   /** Adds any local track the peer does not have yet; true when something was added. */
-  private async attachLocalTracks(pc: any): Promise<boolean> {
+  private async attachLocalTracks(peerId: string, pc: any): Promise<boolean> {
     let added = false;
-    for (const stream of [this.localAudioStream, this.localScreenStream]) {
+    const isRelay = peerId === this.relay?.id;
+    // Voices always go directly; the screen goes to the relay instead of everyone once it is live.
+    const screen = isRelay ? this.relay?.sends : !this.relay?.live;
+    for (const stream of [isRelay ? null : this.localAudioStream, screen ? this.localScreenStream : null]) {
       if (!stream) continue;
       for (const track of stream.getTracks() as any[]) {
         let sender = pc.getSenders().find((s: any) => s.track?.id === track.id);
@@ -246,7 +254,7 @@ class MobilePeerManager {
     const pc = this.peers.get(peerId);
     if (!pc) return;
     try {
-      if (await this.attachLocalTracks(pc)) await this.negotiate(peerId);
+      if (await this.attachLocalTracks(peerId, pc)) await this.negotiate(peerId);
     } catch (e) {
       console.warn(`[PeerManager] Error adding tracks for ${peerId}:`, e);
     }
@@ -338,12 +346,45 @@ class MobilePeerManager {
     }
   }
 
-  public async syncParticipants(participants: Array<{ id: string }>, myId: string) {
+  /** Follows the room's relay: connects to it, and stops or restarts the direct copies of our screen. */
+  private setRelay(state: RelayInfo | undefined, myId: string) {
+    const id = state?.relayId;
+    const live = !!id && state?.broadcasterId === id;
+    const sends = !!id && state?.hostId === myId && state?.source !== 'obs';
+    this.relay = id && (live || sends) ? { id, live, sends } : null;
+    if (!live) return;
+    for (const [peerId, pc] of this.peers) {
+      if (peerId === id) continue;
+      const senders = (pc as any).getSenders().filter((s: any) => s.track?.kind === 'video');
+      senders.forEach((s: any) => (pc as any).removeTrack(s));
+      if (senders.length) void this.negotiate(peerId);
+    }
+  }
+
+  /** Watching through the relay: ask it for picture and sound. */
+  private async openRelay() {
+    const relay = this.relay;
+    if (!relay) return;
+    if (relay.sends) {
+      this.getOrCreatePeer(relay.id);
+      await this.offerLocalTracks(relay.id);
+      return;
+    }
+    if (this.peers.has(relay.id)) return;
+    const pc: any = this.getOrCreatePeer(relay.id);
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+    await this.negotiate(relay.id);
+  }
+
+  public async syncParticipants(participants: Array<{ id: string }>, myId: string, state?: RelayInfo) {
     if (!myId) return;
     this.myId = myId;
+    this.setRelay(state, myId);
 
     // Drop connections to people who left or reconnected under a new socket ID
     const activeIds = new Set(participants.map((p) => p.id));
+    if (this.relay) activeIds.add(this.relay.id);
     for (const peerId of [...this.peers.keys()]) {
       if (!activeIds.has(peerId)) this.dropPeer(peerId);
     }
@@ -353,6 +394,7 @@ class MobilePeerManager {
       this.getOrCreatePeer(p.id);
       await this.offerLocalTracks(p.id);
     }
+    await this.openRelay();
   }
 
   public setMicEnabled(enabled: boolean) {
@@ -395,6 +437,11 @@ class MobilePeerManager {
       const state = pc?.connectionState ?? 'unknown';
       console.log(`[PeerManager] Peer ${peerId} state: ${state}`);
       this.onStateCallback?.(peerId, state);
+      // The relay forgets a viewer whose connection failed, so start a new one.
+      if (state === 'failed' && peerId === this.relay?.id && !this.relay.sends && this.peers.get(peerId) === pc) {
+        this.dropPeer(peerId);
+        void this.openRelay();
+      }
     };
 
     // Remote track arrived
@@ -423,7 +470,7 @@ class MobilePeerManager {
       }
       await pc.setRemoteDescription(new RTCSessionDescription(offer));
       await this.flushCandidates(from, pc);
-      if (await this.attachLocalTracks(pc)) this.needsOffer.add(from);
+      if (await this.attachLocalTracks(from, pc)) this.needsOffer.add(from);
 
       // Create Answer with high-bitrate SDP munging
       const answer = await pc.createAnswer();
@@ -544,6 +591,7 @@ class MobilePeerManager {
    */
   public cleanup() {
     this.stopStatsSampling();
+    this.relay = null;
     for (const peerId of [...this.peers.keys()]) this.dropPeer(peerId);
     this.pendingCandidates.clear();
     this.stopScreenCapture();

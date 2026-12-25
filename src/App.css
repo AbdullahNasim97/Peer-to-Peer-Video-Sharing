@@ -2571,3 +2571,48 @@
   border: 1px solid;
   border-radius: 3px;
 }
+
+/* ── Loading placeholders ───────────────────────────────────────────────── */
+
+.skeleton-line,
+.skeleton-block {
+  background: linear-gradient(90deg, var(--bg-elevated) 0%, var(--bg-hover) 50%, var(--bg-elevated) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+.skeleton-line { height: 12px; border-radius: var(--radius-sm); }
+.skeleton-line.tall { height: 36px; border-radius: var(--radius-md); }
+.skeleton-side { display: flex; flex-direction: column; gap: 14px; padding: 1.25rem; }
+.qr-skeleton { width: 232px; height: 232px; }
+
+.video-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.room-skeleton .video-placeholder { display: flex; align-items: center; justify-content: center; }
+
+/* Quick loads finish before the text appears, so nothing flashes. */
+.loading-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  animation: appFadeIn 0.25s ease 0.3s both;
+}
+.spinner.small { width: 14px; height: 14px; border-color: currentColor; border-top-color: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line, .skeleton-block, .skeleton-card { animation: none; }
+}
+
+.nearby-computers { display: flex; flex-direction: column; gap: 8px; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border-subtle); }
+.nearby-computer { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-primary); text-decoration: none; font-size: 0.85rem; }
+.nearby-computer:hover { border-color: var(--brand); }
+.nearby-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nearby-open { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 0.78rem; }

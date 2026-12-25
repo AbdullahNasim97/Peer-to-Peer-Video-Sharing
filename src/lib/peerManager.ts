@@ -17,7 +17,7 @@ const MAX_PENDING_CANDIDATES = 64;
 type OnTrack = (peerId: string, stream: MediaStream) => void;
 type OnStateChange = (peerId: string, state: RTCPeerConnectionState) => void;
 
-export type GetLocalTracks = () => { track: MediaStreamTrack; stream: MediaStream }[];
+export type GetLocalTracks = (peerId: string) => { track: MediaStreamTrack; stream: MediaStream }[];
 
 export class PeerManager {
   private peers: Record<string, RTCPeerConnection> = {};
@@ -35,6 +35,7 @@ export class PeerManager {
   private readonly onTrack: OnTrack;
   private readonly onStateChange: OnStateChange;
   private readonly getLocalTracks?: GetLocalTracks;
+  private readonly receivesFrom?: (peerId: string) => boolean;
 
   private currentBitrate: number = DEFAULT_VIDEO_BITRATE;
   private currentFps: number = 60;
@@ -49,12 +50,15 @@ export class PeerManager {
     onTrack: OnTrack,
     onStateChange: OnStateChange,
     getLocalTracks?: GetLocalTracks,
+    /** Peers that never make an offer (the relay), so we ask them for picture and sound. */
+    receivesFrom?: (peerId: string) => boolean,
   ) {
     this.socket = socket;
     this.preferredCodec = preferredCodec;
     this.onTrack = onTrack;
     this.onStateChange = onStateChange;
     this.getLocalTracks = getLocalTracks;
+    this.receivesFrom = receivesFrom;
   }
 
   // ── Public Accessors ───────────────────────────────────────────────────────
@@ -107,7 +111,9 @@ export class PeerManager {
       // One ICE restart per failure (restartIce triggers renegotiation).
       if (pc.connectionState === 'failed') {
         console.warn(`[WebRTC] Connection failed with ${peerId.slice(0, 6)}, restarting ICE`);
-        this.restartIce(peerId);
+        // The relay forgets a failed viewer, so that needs a new connection.
+        if (this.receivesFrom?.(peerId)) this.create(peerId);
+        else this.restartIce(peerId);
       }
     };
 
@@ -162,13 +168,18 @@ export class PeerManager {
     // Attach active local tracks immediately if available
     if (this.getLocalTracks) {
       try {
-        const localTracks = this.getLocalTracks();
+        const localTracks = this.getLocalTracks(peerId);
         for (const item of localTracks) {
           this.attachTrackInternal(pc, peerId, item.track, item.stream);
         }
       } catch (err) {
         console.error(`[WebRTC] Failed to pre-attach local tracks for ${peerId.slice(0, 6)}:`, err);
       }
+    }
+
+    if (this.receivesFrom?.(peerId)) {
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
     }
 
     return pc;

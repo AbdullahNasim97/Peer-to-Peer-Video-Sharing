@@ -28,6 +28,8 @@ interface RoomDataContextType {
   createRoom: (roomId: string, password?: string) => void;
   joinRoom: (roomId: string, password?: string) => void;
   leaveRoom: () => void;
+  /** The room being created or joined, until the server answers. */
+  pendingRoom: string | null;
   updateRoomSettings: (settings: Partial<RoomState['settings']>) => void;
   kickUser: (targetId: string) => void;
   banUser: (targetId: string, duration: number) => void;
@@ -91,6 +93,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map());
   const [sourcePicker, setSourcePicker] = useState<SourcePickerState>({ isOpen: false, sources: [] });
+  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
   const [isStartingBroadcast, setIsStartingBroadcast] = useState(false);
   const isStartingBroadcastRef = useRef(false);
   const qualityRef = useRef({ resolution: 720, fps: 30, mode: 'video' as ContentMode });
@@ -140,11 +143,22 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     statsStore.reset();
   }, [stopScreenCapture, releaseMic]);
 
+  // Never leave a button waiting for an answer that does not come.
+  useEffect(() => {
+    if (!pendingRoom) return;
+    const timer = setTimeout(() => {
+      setPendingRoom(null);
+      notify('No answer from the Nearcast computer. Please try again.', 'error');
+    }, 10_000);
+    return () => clearTimeout(timer);
+  }, [pendingRoom, notify]);
+
   // ── Signaling event listeners ───────────────────────────────────────────
   useEffect(() => {
     if (!socket) return;
 
     const onRoomJoined = ({ roomState: rs, isHost }: { roomState: RoomState; isHost: boolean }) => {
+      setPendingRoom(null);
       setRoomState((prev) => {
         if (prev?.id !== rs.id) notify(isHost ? `Room created: ${rs.id}` : `Joined room: ${rs.id}`, 'success');
         return rs;
@@ -167,12 +181,14 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearHash();
     };
     const onBanned = ({ expiry }: { expiry: number }) => {
+      setPendingRoom(null);
       notify('You have been banned from this room.', 'error');
       setBanInfo({ expiry });
       resetRoom();
       clearHash();
     };
     const onPasswordRequired = ({ roomId, wrong }: { roomId: string; wrong: boolean }) => {
+      setPendingRoom(null);
       setPasswordPrompt((prev) => ({ roomId, wrong, attempt: (prev?.attempt ?? 0) + 1 }));
     };
     const onChatMessage = (data: ChatMessage) => {
@@ -192,6 +208,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     const onError = ({ message }: { message: string }) => {
+      setPendingRoom(null);
       notify(message, 'error');
       if (message === 'Room not found') clearHash();
     };
@@ -244,6 +261,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const activePeerIds = new Set<string>();
     remoteStreams.forEach((stream, peerId) => {
+      if (peerId.startsWith('relay-')) return; // played by the video itself
       if (peerId === broadcasterId && stream.getVideoTracks().length > 0) return;
       activePeerIds.add(peerId);
       audioEngine.attachPeerStream(peerId, stream);
@@ -253,10 +271,12 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // ── Actions ─────────────────────────────────────────────────────────────
   const createRoom = useCallback((roomId: string, password?: string) => {
+    setPendingRoom(roomId);
     socket?.emit('create-room', { roomId, password });
   }, [socket]);
 
   const joinRoom = useCallback((roomId: string, password?: string) => {
+    setPendingRoom(roomId);
     socket?.emit('join-room', { roomId, password });
   }, [socket]);
 
@@ -374,10 +394,12 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [setMicEnabled, socket, notify, roomState, isHost]);
 
   // Stats: viewers measure the broadcaster; the host measures the first online viewer.
-  const targetPeerId = isHost
-    ? (roomState?.participants.find((p) => p.id !== selfId && p.status === 'online')?.id ?? null)
+  // With the relay, both sides measure their connection to the relay.
+  const isSending = isHost && roomState?.source !== 'obs';
+  const targetPeerId = isSending
+    ? (roomState?.relayId && roomState.relayId === broadcasterId ? broadcasterId : roomState?.participants.find((p) => p.id !== selfId && p.status === 'online')?.id ?? null)
     : broadcasterId;
-  useStatsPolling(getPeerConnection, targetPeerId, isHost, !!roomState);
+  useStatsPolling(getPeerConnection, targetPeerId, isSending, !!roomState);
 
   // ── Context values ──────────────────────────────────────────────────────
   const dataValue = useMemo(() => ({
@@ -392,6 +414,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     createRoom,
     joinRoom,
     leaveRoom,
+    pendingRoom,
     updateRoomSettings,
     kickUser,
     banUser,
@@ -400,7 +423,7 @@ export const RoomProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPreferredCodec,
   }), [
     roomState, connectionStatus, preferredCodec, banInfo, clearBan, passwordPrompt, clearPasswordPrompt, selfId,
-    createRoom, joinRoom, leaveRoom, updateRoomSettings, kickUser, banUser, muteUser, inviteUser,
+    createRoom, joinRoom, leaveRoom, pendingRoom, updateRoomSettings, kickUser, banUser, muteUser, inviteUser,
   ]);
 
   // Your own messages are found by your public id, which survives a reconnect (a socket id does not).

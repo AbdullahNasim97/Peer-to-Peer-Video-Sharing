@@ -48,13 +48,28 @@ export function useWebRTC({
   // Online peers other than me, as a stable comma-joined key so that unrelated
   // room updates (mic toggles, chat settings) do not re-run the sync.
   const selfId = socket?.id;
+  // With many viewers (or OBS) the picture goes through the server's relay, which
+  // counts as one more peer here. Voices always stay direct.
+  const relayId = roomState?.relayId ?? null;
+  const relayLive = !!relayId && roomState?.broadcasterId === relayId;
+  const relaySends = !!relayId && roomState?.hostId === selfId && roomState?.source !== 'obs';
+  const relayPeer = relaySends || relayLive ? relayId : null;
+  const relayRef = useRef({ id: relayPeer, live: relayLive, sends: relaySends });
+  useEffect(() => { relayRef.current = { id: relayPeer, live: relayLive, sends: relaySends }; }, [relayPeer, relayLive, relaySends]);
+  /** Whether this peer should get our shared screen. */
+  const getsScreen = (id: string) => {
+    const relay = relayRef.current;
+    return id === relay.id ? relay.sends : !relay.live;
+  };
+
   const peerKey = useMemo(
     () => (roomState?.participants ?? [])
       .filter((p) => p.status === 'online' && p.id !== selfId)
       .map((p) => p.id)
+      .concat(relayPeer ?? [])
       .sort()
       .join(','),
-    [roomState?.participants, selfId],
+    [roomState?.participants, selfId, relayPeer],
   );
   const peerIds = useMemo(() => (peerKey ? peerKey.split(',') : []), [peerKey]);
   const peerIdsRef = useRef(peerIds);
@@ -64,11 +79,11 @@ export function useWebRTC({
   useEffect(() => {
     if (!socket) return;
 
-    const getLocalTracks = () => {
+    const getLocalTracks = (peerId: string) => {
       const items: { track: MediaStreamTrack; stream: MediaStream }[] = [];
       const mic = micStreamRef.current;
-      mic?.getAudioTracks().forEach((track) => items.push({ track, stream: mic }));
-      const local = localStreamRef.current;
+      if (peerId !== relayRef.current.id) mic?.getAudioTracks().forEach((track) => items.push({ track, stream: mic }));
+      const local = getsScreen(peerId) ? localStreamRef.current : null;
       local?.getTracks().forEach((track) => items.push({ track, stream: local }));
       return items;
     };
@@ -83,6 +98,7 @@ export function useWebRTC({
         if (state === 'disconnected') onConnectionStatusRef.current('disconnected');
       },
       getLocalTracks,
+      (peerId) => peerId === relayRef.current.id && !relayRef.current.sends,
     );
     manager.setStreamingParameters(encodingRef.current.bitrate, encodingRef.current.fps);
     manager.setContentMode(encodingRef.current.mode);
@@ -117,6 +133,7 @@ export function useWebRTC({
     micStreamRef.current = micStream;
     if (!manager || old === micStream) return;
     for (const id of peerIdsRef.current) {
+      if (id === relayRef.current.id) continue;
       old?.getTracks().forEach((t) => manager.removeTrack(id, t));
       micStream?.getAudioTracks().forEach((t) => manager.addTrack(id, t, micStream));
     }
@@ -130,6 +147,7 @@ export function useWebRTC({
     if (!manager || old === localStream) return;
     for (const id of peerIdsRef.current) {
       if (localStream) {
+        if (!getsScreen(id)) continue;
         localStream.getTracks().forEach((t) => manager.addTrack(id, t, localStream));
         // Drop old audio that the new share does not replace.
         old?.getAudioTracks().forEach((t) => manager.removeTrack(id, t));
@@ -152,10 +170,22 @@ export function useWebRTC({
     }
   }, [peerIds, socket, preferredCodec]);
 
+  // The picture moved to the relay, or back: the direct copies stop or start.
+  useEffect(() => {
+    const manager = peerManagerRef.current;
+    const local = localStreamRef.current;
+    if (!manager || !local) return;
+    for (const id of peerIdsRef.current) {
+      if (id === relayRef.current.id) continue;
+      if (relayLive) local.getTracks().forEach((t) => manager.removeTrack(id, t));
+      else local.getTracks().forEach((t) => manager.addTrack(id, t, local));
+    }
+  }, [relayLive]);
+
   const broadcastVideo = useCallback((track: MediaStreamTrack, stream: MediaStream) => {
     const manager = peerManagerRef.current;
     if (!manager) return;
-    for (const id of peerIdsRef.current) manager.addTrack(id, track, stream);
+    for (const id of peerIdsRef.current) if (getsScreen(id)) manager.addTrack(id, track, stream);
   }, []);
 
   const setStreamingParameters = useCallback((bitrate: number, fps: number, mode: ContentMode) => {

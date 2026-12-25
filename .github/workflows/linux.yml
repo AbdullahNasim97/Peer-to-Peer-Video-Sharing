@@ -1,0 +1,48 @@
+# Tests Nearcast on Linux and builds the Linux desktop app (AppImage).
+# The finished file is under "Artifacts" on the run's page.
+name: Linux
+
+on:
+  push:
+    branches: [main, features]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix mobile --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:e2e
+      - run: npm run test:relay
+      - run: npm run test:phone
+      - name: Build the desktop app
+        run: npx electron-builder --linux AppImage --publish never
+      - name: Test the desktop app
+        run: |
+          sudo apt-get install -y xvfb pulseaudio
+          pulseaudio --start --exit-idle-time=-1 || true
+          pactl load-module module-null-sink || true
+          xvfb-run -a -s "-screen 0 1280x800x24" npm run test:desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nearcast-Linux
+          path: dist-electron/*.AppImage
+          if-no-files-found: ignore

@@ -1,8 +1,9 @@
 import { useRef, useState, useEffect } from 'react';
-import { Monitor, MonitorOff, Mic, MicOff, LogOut, Settings } from 'lucide-react';
+import { Monitor, MonitorOff, Mic, MicOff, LogOut, Settings, Video } from 'lucide-react';
 import { useRoom } from '../context/RoomContext';
 import type { ContentMode } from '../lib/webrtcConfig';
 import { RoomSettingsModal } from '../components/RoomSettingsModal';
+import { ObsModal } from '../components/ObsModal';
 import { RoomLayout } from '../components/RoomLayout';
 
 interface HostRoomProps {
@@ -32,6 +33,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
   const [contentMode, setContentMode] = useState<ContentMode>('video');
   const [showStats, setShowStats] = useState(false);
   const [scaleMode, setScaleMode] = useState<'fit' | 'fill' | 'stretch'>('fit');
+  const [isObsOpen, setIsObsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const activeStream = localStream ?? (roomState?.isBroadcasting ? remoteStream : null);
@@ -54,6 +56,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
 
   if (!roomState) return null;
 
+  const isObsLive = roomState.isBroadcasting && roomState.source === 'obs';
   const onEndSession = onRequestLeave ?? leaveRoom;
 
   const actions = (
@@ -68,7 +71,9 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
         <span>{micEnabled ? 'Mic On' : 'Mic Off'}</span>
       </button>
 
-      {!localStream ? (
+      {isObsLive ? (
+        <span className="badge is-connected" title="Press Stop Streaming in OBS to end">OBS IS LIVE</span>
+      ) : !localStream ? (
         <button
           className="btn"
           onClick={() => startBroadcast(resolution, fps, contentMode)}
@@ -139,6 +144,10 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
           <Settings size={14} />
           <span>Permissions</span>
         </button>
+        <button className="btn toolbar-ghost" onClick={() => setIsObsOpen(true)} title="Share the picture from OBS Studio" aria-label="Use OBS">
+          <Video size={14} />
+          <span>Use OBS</span>
+        </button>
       </div>
 
       <button className="btn btn-danger end-session-btn" onClick={onEndSession}>
@@ -146,6 +155,7 @@ export function HostRoom({ userName, onRequestLeave }: HostRoomProps) {
         <span>End Session</span>
       </button>
 
+      {isObsOpen && <ObsModal onClose={() => setIsObsOpen(false)} />}
       <RoomSettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}

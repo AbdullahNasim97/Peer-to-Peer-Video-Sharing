@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:" />
+    <title>Nearcast</title>
+    <style>
+      body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #090d16; color: #94a3b8; font: 500 14px system-ui, sans-serif; }
+      img { width: 64px; height: 64px; animation: boot 1.4s ease-in-out infinite; }
+      @keyframes boot { 50% { opacity: .45; transform: scale(.94); } }
+      @media (prefers-reduced-motion: reduce) { img { animation: none; } }
+    </style>
+  </head>
+  <body><img src="logo.svg" alt="" />Starting Nearcast…</body>
+</html>

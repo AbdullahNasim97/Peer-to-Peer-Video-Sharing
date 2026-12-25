@@ -9,6 +9,7 @@
 import https from 'https';
 import http from 'http';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -16,6 +17,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 
 import { getAllLocalNetworkIps, logAvailableAddresses } from './utils/network.js';
+import { createDiscovery } from './utils/discovery.js';
 import { createSignaling } from './routes/signaling.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,13 +63,30 @@ async function loadCertificate(certDir) {
   return { cert: pems.cert, key: pems.private };
 }
 
-function buildApp({ staticDir, ports }) {
+function buildApp({ staticDir, ports, signaling, nearby }) {
   const app = express();
   app.disable('x-powered-by');
 
   app.get('/api/network-info', (_req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ ips: getAllLocalNetworkIps(), ...ports });
+    res.json({ app: 'nearcast', name: os.hostname(), ips: getAllLocalNetworkIps(), ...ports });
+  });
+
+  /** Other Nearcast computers on this network. */
+  app.get('/api/computers', (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ computers: nearby() });
+  });
+
+  // OBS sends its stream here (the WHIP standard): offer in, answer out.
+  const bearer = (req) => req.get('authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? '';
+  app.post('/whip', express.text({ type: () => true, limit: '100kb' }), async (req, res) => {
+    const result = await signaling.startObs(bearer(req), req.body);
+    if (result.status !== 201) return res.status(result.status).type('text/plain').send(result.message);
+    res.status(201).set('Location', `/whip/${result.id}`).type('application/sdp').send(result.sdp);
+  });
+  app.delete('/whip/:id', (req, res) => {
+    res.sendStatus(signaling.stopObs(bearer(req), req.params.id) ? 200 : 404);
   });
 
   if (staticDir && fs.existsSync(path.join(staticDir, 'index.html'))) {
@@ -114,9 +133,10 @@ export async function startServer({
   certDir = path.join(__dirname, 'certs'),
   quiet = false,
   signalingOptions = {},
+  /** Options for finding other computers; false = off. */
+  discovery = host === '0.0.0.0' ? {} : false,
 } = {}) {
   const ports = { httpsPort, httpPort };
-  const app = buildApp({ staticDir, ports });
   const io = new Server({
     cors: { origin: true, methods: ['GET', 'POST'] },
     pingTimeout: 10_000,
@@ -124,6 +144,8 @@ export async function startServer({
     maxHttpBufferSize: 256 * 1024,
   });
   const signaling = createSignaling(io, { log: quiet ? () => {} : console.log, ...signalingOptions });
+  const app = buildApp({ staticDir, ports, signaling, nearby: () => finder?.list() ?? [] });
+  let finder = null;
 
   const servers = [];
   if (httpsPort !== null) {
@@ -142,11 +164,14 @@ export async function startServer({
     if (!quiet) logAvailableAddresses(ports.httpPort, 'http');
   }
 
+  if (discovery && ports.httpPort) finder = createDiscovery({ name: os.hostname(), ...ports, ...discovery });
+
   return {
     ...ports,
     io,
     signaling,
     async close() {
+      finder?.close();
       signaling.close();
       io.close();
       await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r()))));

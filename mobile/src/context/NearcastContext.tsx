@@ -2,10 +2,11 @@
  * NearcastContext.tsx — Global State & Service Orchestrator for Nearcast Mobile
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { MediaStream } from 'react-native-webrtc';
 import { signalingService } from '../services/signalingService';
 import { peerManager } from '../services/peerManager';
+import { findComputers, type FoundComputer } from '../services/discovery';
 import { mobileStorage } from '../services/storage';
 import type {
   RoomState,
@@ -34,6 +35,13 @@ interface NearcastContextType {
   setStartMuted: (muted: boolean) => void;
   /** Set when the server asks for a room password. */
   passwordRequest: { roomId: string; wrong: boolean } | null;
+  /** The room being created or joined, until the server answers. */
+  pendingRoom: string | null;
+  /** False until the first room list has arrived from this computer. */
+  lobbyReady: boolean;
+  computers: FoundComputer[];
+  isSearching: boolean;
+  searchComputers: () => void;
   dismissPasswordRequest: () => void;
   connectToServer: (url: string, name?: string) => void;
   createRoom: (roomId?: string, password?: string) => void;
@@ -63,6 +71,11 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
   });
   const [selfPublicId, setSelfPublicId] = useState<string | null>(null);
   const [passwordRequest, setPasswordRequest] = useState<{ roomId: string; wrong: boolean } | null>(null);
+  const [pendingRoom, setPendingRoom] = useState<string | null>(null);
+  const [lobbyReady, setLobbyReady] = useState(false);
+  const [computers, setComputers] = useState<FoundComputer[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const searchId = useRef(0);
   const [startMuted, setStartMutedState] = useState(() => mobileStorage.getItem('nearcast_start_muted') !== 'false');
   const [status, setStatus] = useState<ConnectionStatus>('disconnected');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -96,6 +109,28 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  // Never leave a button waiting for an answer that does not come.
+  useEffect(() => {
+    if (!pendingRoom) return;
+    const timer = setTimeout(() => {
+      setPendingRoom(null);
+      setErrorMessage('No answer from the Nearcast computer. Please try again.');
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [pendingRoom]);
+
+  const searchComputers = useCallback(() => {
+    const id = ++searchId.current;
+    setComputers([]);
+    setIsSearching(true);
+    findComputers(
+      (computer) => setComputers((prev) => (prev.some((c) => c.url === computer.url) ? prev : [...prev, computer])),
+      () => searchId.current !== id,
+    )
+      .catch((e) => console.warn('[Discovery]', e))
+      .finally(() => { if (searchId.current === id) setIsSearching(false); });
+  }, []);
+
   // Register signaling callbacks
   useEffect(() => {
     /** Everything tied to the room we were in; the server connection stays up. */
@@ -121,10 +156,12 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
       },
       onConnectError: () => {
         setStatus('error');
+        setPendingRoom(null);
         setErrorMessage('Cannot reach the Nearcast computer. Check that it is running and on the same Wi-Fi.');
       },
       onPasswordRequired: (data) => {
         mobileStorage.removeItem('nearcast_active_room');
+        setPendingRoom(null);
         setPasswordRequest(data);
       },
       onConnect: () => {
@@ -138,6 +175,8 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
       },
       onDisconnect: () => {
         setStatus('disconnected');
+        setLobbyState({ rooms: [], onlineUsers: [] });
+        setLobbyReady(false);
         peerManager.cleanup();
         setRoomState(null);
         setRemoteVideoStream(null);
@@ -148,14 +187,17 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
       onError: (err) => {
         // The connection itself is fine, so the status stays as it is.
         if (err.message === 'Room not found') mobileStorage.removeItem('nearcast_active_room');
+        setPendingRoom(null);
         setErrorMessage(err.message || 'Something went wrong');
       },
       onLobbyState: (state) => {
         setLobbyState(state);
+        setLobbyReady(true);
       },
       onRoomJoined: async (data) => {
         setRoomState(data.roomState);
         setStatus('in-room');
+        setPendingRoom(null);
         setErrorMessage(null);
         setPasswordRequest(null);
         mobileStorage.setItem('nearcast_active_room', data.roomId);
@@ -172,7 +214,7 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
         // The microphone question can stay open for a while; we may have left by now.
         if (mobileStorage.getItem('nearcast_active_room') !== data.roomId
           || signalingService.getSocketId() !== socketId) return;
-        peerManager.syncParticipants(data.roomState.participants, socketId);
+        peerManager.syncParticipants(data.roomState.participants, socketId, data.roomState);
 
         // Start stats sampling if broadcaster is active
         if (data.roomState.broadcasterId) {
@@ -190,7 +232,7 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
             setMicEnabledState(false);
           }
         }
-        peerManager.syncParticipants(state.participants, signalingService.getSocketId() || '');
+        peerManager.syncParticipants(state.participants, signalingService.getSocketId() || '', state);
 
         // broadcasterId is null while nobody is sharing.
         if (!state.isBroadcasting || !state.broadcasterId) {
@@ -266,6 +308,10 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
     setRemoteVideoStream(null);
     setIsSharingScreen(false);
     setStatus('connecting');
+    setLobbyReady(false);
+    setLobbyState({ rooms: [], onlineUsers: [] });
+    searchId.current += 1; // a computer was chosen: stop looking
+    setIsSearching(false);
     setErrorMessage(null);
     const chosenName = name || userName;
     if (name) setUserName(name);
@@ -276,17 +322,20 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
   // Reconnect to the last computer when the app opens.
   useEffect(() => {
     if (serverUrl) connectToServer(serverUrl);
+    else searchComputers();
     // Only once, at start-up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const createRoom = useCallback((roomId?: string, password?: string) => {
     setErrorMessage(null);
+    setPendingRoom(roomId || 'room');
     signalingService.createRoom(roomId, password);
   }, []);
 
   const joinRoom = useCallback((roomId: string, password?: string) => {
     setErrorMessage(null);
+    setPendingRoom(roomId);
     signalingService.joinRoom(roomId, password);
   }, []);
 
@@ -359,6 +408,11 @@ export function NearcastProvider({ children }: { children: React.ReactNode }) {
         startMuted,
         setStartMuted,
         passwordRequest,
+        pendingRoom,
+        lobbyReady,
+        computers,
+        isSearching,
+        searchComputers,
         dismissPasswordRequest,
         connectToServer,
         createRoom,

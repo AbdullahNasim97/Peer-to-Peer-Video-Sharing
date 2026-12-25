@@ -44,9 +44,10 @@ export const ChatModal: React.FC<ChatModalProps> = ({
     }
   }, [visible, messages.length]);
 
-  const handleSend = () => {
-    if (!inputText.trim()) return;
-    onSendMessage(inputText.trim());
+  /** The keyboard's own text wins: on a busy phone the state can be a few letters behind. */
+  const handleSend = (typed: string = inputText) => {
+    if (!typed.trim()) return;
+    onSendMessage(typed.trim());
     setInputText('');
   };
 
@@ -126,11 +127,11 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               placeholderTextColor={theme.colors.textMuted}
               value={inputText}
               onChangeText={setInputText}
-              onSubmitEditing={handleSend}
+              onSubmitEditing={(e) => handleSend(e.nativeEvent.text)}
               returnKeyType="send"
             />
             <TouchableOpacity
-              onPress={handleSend}
+              onPress={() => handleSend()}
               disabled={!inputText.trim()}
               style={[
                 styles.sendBtn,

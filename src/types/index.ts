@@ -34,7 +34,11 @@ export interface RoomState {
   hostId: string;
   participants: RoomParticipant[];
   isBroadcasting: boolean;
+  /** Whose picture to show: a member, or the relay (`relayId`). */
   broadcasterId: string | null;
+  /** Set while the server passes the picture on; the host sends its one copy here. */
+  relayId?: string | null;
+  source?: 'screen' | 'obs';
   settings: RoomSettings;
 }
 

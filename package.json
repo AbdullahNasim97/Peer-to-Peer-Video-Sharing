@@ -17,8 +17,9 @@
     "mobile:start": "npm --prefix mobile run start",
     "mobile:android": "npm --prefix mobile run android",
     "mobile:ios": "npm --prefix mobile run ios",
-    "test": "node --test --test-isolation=none tests/signaling.test.mjs tests/config.test.mjs",
+    "test": "node --test --test-isolation=none tests/signaling.test.mjs tests/config.test.mjs tests/discovery.test.mjs",
     "test:e2e": "node tests/browser.e2e.mjs",
+    "test:relay": "node tests/relay.e2e.mjs",
     "test:phone": "node tests/phone.e2e.mjs",
     "test:desktop": "node tests/desktop.e2e.mjs"
   },
@@ -26,7 +27,8 @@
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "selfsigned": "^5.5.0",
-    "socket.io": "^4.8.3"
+    "socket.io": "^4.8.3",
+    "werift": "^0.29.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -76,6 +78,14 @@
         "NSMicrophoneUsageDescription": "Nearcast uses the microphone so people in your room can hear you.",
         "NSAudioCaptureUsageDescription": "Nearcast shares your computer's sound with the people watching your screen."
       }
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "public/logo.png",
+      "category": "Network",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     }
   }
 }

@@ -22,6 +22,12 @@ const LIMITS = {
   chatHistory: 200,
   banMinutesMax: 7 * 24 * 60,
 };
+/** From this many viewers on, the server passes the picture on instead of the host sending every copy. */
+const RELAY_FROM_VIEWERS = 4;
+/** A share that has not reached the server by then goes directly to the viewers again. */
+const RELAY_START_MS = 12_000;
+const OBS_IDLE_MS = 8_000;
+const MAX_SDP = 100_000;
 const ROOM_KEY = (id) => `room:${id}`;
 const isLoopback = (addr = '') => /^(::1|127\.|::ffff:127\.)/.test(addr);
 
@@ -67,11 +73,70 @@ export function createSignaling(io, options = {}) {
   const graceMs = options.graceMs ?? 60_000;
   const hostGraceMs = options.hostGraceMs ?? 20_000;
   const log = options.log ?? console.log;
+  const relayFrom = options.relayFromViewers ?? RELAY_FROM_VIEWERS;
 
   const rooms = new Map(); // roomId -> room
   const sessions = new Map(); // token -> session
   const bySocket = new Map(); // socket.id -> session
   const lobbyMessages = [];
+
+  // ── Shared relay (see relay.js) ───────────────────────────────────────────
+  // room.stream = { id, kind: 'screen' | 'obs', relay, live }. Its id looks like a
+  // member id to the clients, and a new stream always gets a new one.
+  let nextStream = 1;
+  async function openStream(room, kind) {
+    const stream = { id: `relay-${nextStream++}`, kind, relay: null, live: false, timer: null };
+    room.stream = stream;
+    const { RelayStream } = await import('../relay.js'); // only loaded when first needed
+    if (room.stream !== stream) throw new Error('This share has ended');
+    stream.relay = new RelayStream({
+      log,
+      idleMs: kind === 'obs' ? OBS_IDLE_MS : 0,
+      onLive: () => {
+        if (room.stream !== stream) return;
+        stream.live = true;
+        clearTimeout(stream.timer);
+        if (kind === 'obs') room.isBroadcasting = true;
+        emitRoomState(room);
+        broadcastLobbyState();
+      },
+      onEnded: () => {
+        clearTimeout(stream.timer);
+        if (room.stream !== stream) return;
+        room.stream = null;
+        if (kind === 'obs') room.isBroadcasting = false;
+        else room.relayFailed = true; // carry on with direct connections
+        emitRoomState(room);
+        broadcastLobbyState();
+      },
+    });
+    return stream;
+  }
+
+  function closeStream(room) {
+    const stream = room.stream;
+    room.stream = null;
+    room.relayFailed = false;
+    if (!stream) return;
+    clearTimeout(stream.timer);
+    stream.relay?.close();
+  }
+
+  /** Moves a share to the relay once enough people watch. It stays there until the share ends. */
+  function updateRelay(room) {
+    if (!room.isBroadcasting || room.stream || room.relayFailed) return;
+    const viewers = room.participants.filter((p) => p.token !== room.hostToken && sessions.get(p.token)?.status === 'online');
+    if (viewers.length < relayFrom) return;
+    openStream(room, 'screen').then((stream) => {
+      stream.timer = setTimeout(() => stream.relay.close(), RELAY_START_MS);
+      stream.timer.unref?.();
+      emitRoomState(room);
+    }).catch((err) => {
+      room.stream = null;
+      room.relayFailed = true;
+      log(`[Relay] Not available: ${err?.message ?? err}`);
+    });
+  }
 
   // ── Lobby broadcast, coalesced so bursts of changes send one update ─────
   let lobbyTimer = null;
@@ -106,9 +171,13 @@ export function createSignaling(io, options = {}) {
       isBroadcasting: room.isBroadcasting,
     };
     if (lobbyOnly) return base;
+    const stream = room.isBroadcasting && room.stream?.relay ? room.stream : null;
     return {
       ...base,
-      broadcasterId: room.isBroadcasting ? sessionSocket(room.hostToken) : null,
+      // Viewers stay on the direct connection until the relay really has a picture.
+      broadcasterId: !room.isBroadcasting ? null : stream?.live ? stream.id : sessionSocket(room.hostToken),
+      relayId: stream?.id ?? null,
+      source: stream?.kind ?? 'screen',
       hostId: sessionSocket(room.hostToken),
       participants: room.participants.map((p) => {
         const s = sessions.get(p.token);
@@ -141,6 +210,7 @@ export function createSignaling(io, options = {}) {
   }
 
   function closeRoom(room, reason) {
+    closeStream(room);
     io.to(ROOM_KEY(room.id)).emit('room-closed', { reason });
     for (const p of room.participants) {
       const s = sessions.get(p.token);
@@ -166,6 +236,7 @@ export function createSignaling(io, options = {}) {
       return;
     }
     room.participants = room.participants.filter((p) => p.token !== session.token);
+    room.stream?.relay?.removeViewer(session.token);
     emitRoomState(room);
     broadcastLobbyState();
   }
@@ -182,6 +253,7 @@ export function createSignaling(io, options = {}) {
       });
     }
     socket.join(ROOM_KEY(room.id));
+    updateRelay(room);
     sendRoomJoined(socket, room, session);
     emitRoomState(room);
     broadcastLobbyState();
@@ -307,6 +379,9 @@ export function createSignaling(io, options = {}) {
         messages: [],
         bans: new Map(), // token or address -> expiry
         isBroadcasting: false,
+        stream: null,
+        relayFailed: false,
+        obsKey: null,
         createdAt: Date.now(),
       };
       rooms.set(roomId, room);
@@ -347,10 +422,27 @@ export function createSignaling(io, options = {}) {
     // ── WebRTC relay (only between members of the same room) ──────────────
     const relay = (event, key) => on(event, (data) => {
       if (!session || !isObj(data) || !isId(data.to) || !isObj(data[key])) return;
+      if (data.to.startsWith('relay-')) return toRelay(event, data);
       const target = bySocket.get(data.to);
       if (!target || !session.roomId || target.roomId !== session.roomId) return;
       io.to(data.to).emit(event, { from: socket.id, [key]: data[key] });
     });
+    /** The relay is not a room member: it answers offers itself and never makes one. */
+    const toRelay = (event, data) => {
+      const room = currentRoom();
+      const stream = room?.stream;
+      if (!stream?.relay || stream.id !== data.to) return;
+      const isSource = stream.kind === 'screen' && room.hostToken === session.token;
+      if (event === 'candidate') return void stream.relay.addCandidate(session.token, data.candidate, isSource);
+      const sdp = data.offer?.sdp;
+      if (event !== 'offer' || typeof sdp !== 'string' || sdp.length > MAX_SDP) return;
+      const answer = isSource
+        ? stream.relay.offerFromSource(session.token, sdp)
+        : stream.relay.offerFromViewer(session.token, sdp);
+      answer
+        .then((text) => socket.emit('answer', { from: stream.id, answer: { type: 'answer', sdp: text } }))
+        .catch((err) => log(`[Relay] ${short}: ${err?.message ?? err}`));
+    };
     relay('offer', 'offer');
     relay('answer', 'answer');
     relay('candidate', 'candidate');
@@ -359,9 +451,20 @@ export function createSignaling(io, options = {}) {
       if (!session || typeof isBroadcasting !== 'boolean') return;
       const room = hostRoom();
       if (!room) return;
+      if (room.stream?.kind === 'obs') return isBroadcasting ? fail('OBS is already sharing in this room.') : undefined;
+      if (!isBroadcasting) closeStream(room);
       room.isBroadcasting = isBroadcasting;
+      updateRelay(room);
       emitRoomState(room);
       broadcastLobbyState();
+    });
+
+    /** The host asks for the key that lets OBS stream into this room. */
+    on('obs-key', (reply) => {
+      const room = session && hostRoom();
+      if (!room || typeof reply !== 'function') return;
+      room.obsKey ??= crypto.randomBytes(15).toString('base64url');
+      reply({ key: room.obsKey });
     });
 
     // ── Chat ───────────────────────────────────────────────────────────────
@@ -488,8 +591,43 @@ export function createSignaling(io, options = {}) {
 
   io.on('connection', onConnection);
 
+  /**
+   * OBS starts streaming (WHIP). The key belongs to one room, so it both finds
+   * the room and proves that its host allowed this.
+   */
+  async function startObs(key, sdp) {
+    const room = isId(key) ? [...rooms.values()].find((r) => r.obsKey === key) : null;
+    if (!room) return { status: 401, message: 'Wrong key. Copy it again from the room in Nearcast.' };
+    if (typeof sdp !== 'string' || !sdp.startsWith('v=0') || sdp.length > MAX_SDP) return { status: 400, message: 'Not a stream offer' };
+    if (room.isBroadcasting || room.stream) return { status: 409, message: 'Something is already being shared in this room.' };
+    let stream;
+    try {
+      stream = await openStream(room, 'obs');
+      stream.timer = setTimeout(() => stream.relay.close(), RELAY_START_MS);
+      stream.timer.unref?.();
+      const answer = await stream.relay.offerFromSource('obs', sdp);
+      log(`[Relay] OBS connected to ${room.id}`);
+      return { status: 201, sdp: answer, id: stream.id };
+    } catch (err) {
+      log(`[Relay] OBS could not connect: ${err?.message ?? err}`);
+      if (stream) stream.relay.close();
+      if (room.stream === stream) room.stream = null;
+      return { status: 400, message: 'Nearcast could not read this stream. Use H.264 video.' };
+    }
+  }
+
+  function stopObs(key, id) {
+    const room = isId(key) ? [...rooms.values()].find((r) => r.obsKey === key) : null;
+    if (room?.stream?.kind !== 'obs' || room.stream.id !== id) return false;
+    room.stream.relay?.close();
+    return true;
+  }
+
   return {
+    startObs,
+    stopObs,
     close() {
+      for (const room of rooms.values()) closeStream(room);
       clearInterval(sweep);
       clearTimeout(lobbyTimer);
       for (const s of sessions.values()) clearTimeout(s.graceTimer);

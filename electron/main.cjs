@@ -18,6 +18,14 @@ const certDir = app.isPackaged
 
 Menu.setApplicationMenu(null);
 
+const isLinux = process.platform === 'linux';
+// Wayland only lets apps capture through the system's own picker, so ours is skipped there.
+const systemPicker = isLinux && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
+if (isLinux) {
+  // Lets a shared screen include the computer's sound (PulseAudio or PipeWire).
+  app.commandLine.appendSwitch('enable-features', 'PulseaudioLoopbackForScreenShare,WebRTCPipeWireCapturer');
+}
+
 // ── Single instance (two copies would fight over the server ports) ──────────
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -81,12 +89,14 @@ if (!app.requestSingleInstanceLock()) {
       height: 800,
       title: 'Nearcast',
       autoHideMenuBar: true,
+      backgroundColor: '#090d16', // the page's own colour, so the window never flashes white
       icon: path.join(__dirname, app.isPackaged ? '../dist/logo.png' : '../public/logo.png'),
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
         preload: path.join(__dirname, 'preload.cjs'),
+        additionalArguments: systemPicker ? ['--nearcast-system-picker'] : [],
       },
     });
 
@@ -118,9 +128,10 @@ if (!app.requestSingleInstanceLock()) {
       if (choice === 0) event.preventDefault();
     });
 
-    win.loadURL(APP_URL);
+    win.loadFile(path.join(__dirname, 'loading.html')); // replaced once the server is up
     if (isDev && process.env.NEARCAST_DEVTOOLS) win.webContents.openDevTools();
     win.on('closed', () => app.quit());
+    return win;
   }
 
   app.whenReady().then(async () => {
@@ -136,21 +147,28 @@ if (!app.requestSingleInstanceLock()) {
       if (fromOurPage(event) && typeof sourceId === 'string') selectedSourceId = sourceId;
     });
 
-    // System audio loopback is only available on Windows.
-    const loopback = process.platform === 'win32' ? 'loopback' : undefined;
+    // Chromium can record the computer's sound on Windows and, more recently, Linux.
+    const loopback = process.platform === 'win32' || isLinux ? 'loopback' : undefined;
     session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
-      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      let sources = [];
+      try {
+        sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      } catch { /* the system picker was cancelled */ }
+      // Wayland already asked: what comes back is what the person chose.
+      if (systemPicker) return callback(sources[0] ? { video: sources[0], audio: loopback } : {});
       const chosen = selectedSourceId ? sources.find((s) => s.id === selectedSourceId) : null;
       selectedSourceId = null;
       if (!chosen) return callback({});
       callback({ video: chosen, audio: chosen.id.startsWith('screen') ? loopback : undefined });
     });
 
+    // The window opens first: making the certificate can take a few seconds.
+    const win = createWindow();
     if (!isDev && !(await startSignalingServer())) return app.quit();
-    createWindow();
+    if (!win.isDestroyed()) win.loadURL(APP_URL);
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) createWindow().loadURL(APP_URL);
     });
   });
 

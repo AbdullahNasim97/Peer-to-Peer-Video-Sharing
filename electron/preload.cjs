@@ -7,7 +7,10 @@ contextBridge.exposeInMainWorld(
   {
     // You can add native bridges here later (e.g. for file system access)
     isDesktop: true,
-    getSources: () => ipcRenderer.invoke('get-desktop-sources'),
-    selectSource: (sourceId) => ipcRenderer.send('source-selected', sourceId),
+    // Left out where the system shows its own picker (Linux with Wayland).
+    ...(process.argv.includes('--nearcast-system-picker') ? {} : {
+      getSources: () => ipcRenderer.invoke('get-desktop-sources'),
+      selectSource: (sourceId) => ipcRenderer.send('source-selected', sourceId),
+    }),
   }
 );

@@ -9,6 +9,7 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  ActivityIndicator,
   StyleSheet,
   Alert,
   Modal,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react-native';
 import { useNearcast } from '../context/NearcastContext';
 import { SafeAreaContainer } from '../components/SafeAreaContainer';
+import { Skeleton } from '../components/Skeleton';
 import { SettingsModal } from '../components/SettingsModal';
 import { theme } from '../styles/theme';
 import type { PublicRoomSummary } from '../types';
@@ -57,6 +59,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
     createRoom,
     joinRoom,
     passwordRequest,
+    pendingRoom,
+    lobbyReady,
+    computers,
+    isSearching,
+    searchComputers,
     dismissPasswordRequest,
   } = useNearcast();
 
@@ -261,12 +268,17 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   <TouchableOpacity
                     style={[
                       styles.codeJoinBtn,
-                      !inputRoomCode.trim() && styles.btnDisabled,
+                      (!inputRoomCode.trim() || !!pendingRoom) && styles.btnDisabled,
                     ]}
                     onPress={handleJoinByCode}
-                    disabled={!inputRoomCode.trim()}
+                    disabled={!inputRoomCode.trim() || !!pendingRoom}
+                    accessibilityLabel="Join room"
                   >
-                    <ArrowRight size={18} color="#ffffff" />
+                    {pendingRoom && pendingRoom === inputRoomCode.trim() ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <ArrowRight size={18} color="#ffffff" />
+                    )}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -299,7 +311,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   onChangeText={setHostRoomName}
                 />
                 <TouchableOpacity
-                  style={styles.startHostBtn}
+                  style={[styles.startHostBtn, !!pendingRoom && styles.btnDisabled]}
+                  disabled={!!pendingRoom}
                   onPress={() => {
                     if (!ensureConnected()) return;
                     const name =
@@ -308,7 +321,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                     createRoom(name);
                   }}
                 >
-                  <Cast size={16} color="#ffffff" />
+                  {pendingRoom ? <ActivityIndicator size="small" color="#ffffff" /> : <Cast size={16} color="#ffffff" />}
                   <Text style={styles.startHostBtnText}>Create</Text>
                 </TouchableOpacity>
               </View>
@@ -322,15 +335,53 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               </Text>
             </View>
 
-            {lobbyState.rooms.length === 0 ? (
+            {isConnecting || (isConnected && !lobbyReady) ? (
+              <View accessibilityLabel="Loading rooms">
+                {[1, 0.7, 0.4].map((opacity) => (
+                  <View key={opacity} style={{ opacity }}><Skeleton style={styles.roomSkeleton} /></View>
+                ))}
+              </View>
+            ) : !isConnected ? (
+              <>
+                {computers.map((computer) => (
+                  <TouchableOpacity
+                    key={computer.url}
+                    style={styles.roomCard}
+                    onPress={() => connectToServer(computer.url)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.roomCardLeft}>
+                      <View style={styles.roomAvatar}><Server size={16} color={theme.colors.primary} /></View>
+                      <View style={styles.roomInfoCol}>
+                        <Text style={styles.roomName} numberOfLines={1}>{computer.name}</Text>
+                        <Text style={styles.hostNameText}>Tap to connect</Text>
+                      </View>
+                    </View>
+                    <ChevronRight size={16} color="#6b7280" />
+                  </TouchableOpacity>
+                ))}
+                {isSearching && <Skeleton style={styles.roomSkeleton} />}
+                <View style={styles.emptyRoomsCard}>
+                  <Wifi size={36} color="#4b5563" />
+                  <Text style={styles.emptyRoomsTitle}>
+                    {isSearching ? 'Looking for computers…' : computers.length ? 'Choose a computer' : 'No computer found'}
+                  </Text>
+                  <Text style={styles.emptyRoomsSubtitle}>
+                    Open Nearcast on a computer on the same Wi-Fi. You can also scan its QR code.
+                  </Text>
+                  {!isSearching && (
+                    <TouchableOpacity style={[styles.startHostBtn, styles.searchBtn]} onPress={searchComputers}>
+                      <RefreshCw size={16} color="#ffffff" />
+                      <Text style={styles.startHostBtnText}>Find computers</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </>
+            ) : lobbyState.rooms.length === 0 ? (
               <View style={styles.emptyRoomsCard}>
                 <Radio size={36} color="#4b5563" />
-                <Text style={styles.emptyRoomsTitle}>{isConnected ? 'No one is sharing yet' : 'Not connected yet'}</Text>
-                <Text style={styles.emptyRoomsSubtitle}>
-                  {isConnected
-                    ? 'Rooms on your network appear here by themselves.'
-                    : 'Scan the QR code on the computer to see its rooms.'}
-                </Text>
+                <Text style={styles.emptyRoomsTitle}>No one is sharing yet</Text>
+                <Text style={styles.emptyRoomsSubtitle}>Rooms on your network appear here by themselves.</Text>
               </View>
             ) : (
               lobbyState.rooms.map((room) => (
@@ -338,6 +389,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   key={room.id}
                   style={styles.roomCard}
                   onPress={() => handleSelectRoom(room)}
+                  disabled={!!pendingRoom}
                   activeOpacity={0.7}
                 >
                   <View style={styles.roomCardLeft}>
@@ -382,7 +434,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                         {room.participantsCount}
                       </Text>
                     </View>
-                    <ChevronRight size={16} color="#6b7280" />
+                    {pendingRoom === room.id
+                      ? <ActivityIndicator size="small" color={theme.colors.primary} />
+                      : <ChevronRight size={16} color="#6b7280" />}
                   </View>
                 </TouchableOpacity>
               ))
@@ -536,6 +590,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
 };
 
 const styles = StyleSheet.create({
+  roomSkeleton: { height: 66, marginBottom: 10 },
+  searchBtn: { marginTop: 14 },
   container: {
     flex: 1,
   },

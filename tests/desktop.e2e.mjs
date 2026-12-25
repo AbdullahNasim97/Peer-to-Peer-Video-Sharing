@@ -1,4 +1,4 @@
-// Tests the packaged Windows app: it starts its own server, shares a real screen
+// Tests the packaged Windows or Linux app: it starts its own server, shares a real screen
 // and a browser on the same computer watches it over the plain HTTP port.
 //
 // Run: npm run electron:build && npm run test:desktop
@@ -9,11 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const APP = path.resolve('dist-electron/win-unpacked/Nearcast.exe');
+const isLinux = process.platform === 'linux';
+const APP = path.resolve(isLinux ? 'dist-electron/linux-unpacked/nearcast' : 'dist-electron/win-unpacked/Nearcast.exe');
 const CHROME = [
   process.env.CHROME_PATH,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome', '/usr/bin/chromium',
 ].find((p) => p && fs.existsSync(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'nearcast-desktop-'));
@@ -100,7 +102,7 @@ let app;
 let viewer;
 try {
   await step('the packaged app starts its server and opens the page', async () => {
-    app = await launch(APP, 'app', ['--inspect=0'], 'https://127.0.0.1:3001');
+    app = await launch(APP, 'app', ['--inspect=0', ...(isLinux ? ['--no-sandbox'] : [])], 'https://127.0.0.1:3001');
     await app.until(`document.querySelector('#display-name, #host-room-name')`, 'the lobby');
     assert.ok(fs.existsSync(path.join(work, 'app', 'certs', 'cert.pem')), 'certificate in the user data folder');
   });
