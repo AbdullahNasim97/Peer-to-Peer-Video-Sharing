@@ -115,9 +115,12 @@ try {
     await tab.block(['*socket.io*']);
     await tab.reload();
     await tab.until(`document.querySelectorAll('.skeleton-card').length === 3`, 'the room list placeholders');
+    await sleep(1200); // the cards fade in
     await tab.shot('loading-lobby');
     await tab.eval(`void (location.hash = 'Some%20Room')`);
+    await tab.reload();
     await tab.until(`document.querySelector('.room-skeleton')`, 'the room placeholder');
+    await sleep(500);
     await tab.shot('loading-room');
     await tab.eval(`history.replaceState(null, '', location.pathname)`);
     await tab.block([]);
