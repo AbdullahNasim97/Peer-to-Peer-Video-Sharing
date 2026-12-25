@@ -11,21 +11,23 @@ import type { StreamStats } from '../types';
 interface StatsOverlayProps {
   stats: StreamStats | null;
   visible: boolean;
+  /** Distance from the top, below the room buttons. */
+  top: number;
 }
 
-export const StatsOverlay: React.FC<StatsOverlayProps> = ({ stats, visible }) => {
+export const StatsOverlay: React.FC<StatsOverlayProps> = ({ stats, visible, top }) => {
   if (!visible || !stats) return null;
 
   return (
-    <View style={styles.hudContainer}>
+    <View style={[styles.hudContainer, { top }]}>
       <View style={styles.hudHeader}>
         <Activity size={12} color={theme.colors.live} />
-        <Text style={styles.hudTitle}>WEBRTC P2P METRICS</Text>
+        <Text style={styles.hudTitle}>QUALITY</Text>
       </View>
 
       <View style={styles.grid}>
         <View style={styles.metric}>
-          <Text style={styles.label}>BITRATE</Text>
+          <Text style={styles.label}>SPEED</Text>
           <Text style={styles.value}>{stats.bitrate} kbps</Text>
         </View>
 
@@ -42,14 +44,14 @@ export const StatsOverlay: React.FC<StatsOverlayProps> = ({ stats, visible }) =>
         </View>
 
         <View style={styles.metric}>
-          <Text style={styles.label}>LOSS</Text>
+          <Text style={styles.label}>LOST</Text>
           <Text style={[styles.value, { color: stats.packetLoss > 2 ? theme.colors.danger : theme.colors.text }]}>
             {stats.packetLoss}%
           </Text>
         </View>
 
         <View style={styles.metric}>
-          <Text style={styles.label}>JITTER</Text>
+          <Text style={styles.label}>DELAY SHIFT</Text>
           <Text style={styles.value}>{stats.jitter} ms</Text>
         </View>
 
@@ -65,7 +67,6 @@ export const StatsOverlay: React.FC<StatsOverlayProps> = ({ stats, visible }) =>
 const styles = StyleSheet.create({
   hudContainer: {
     position: 'absolute',
-    top: 60,
     left: 16,
     backgroundColor: 'rgba(9, 10, 15, 0.88)',
     borderRadius: theme.radius.md,

@@ -137,7 +137,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                 ]}
               />
               <Text style={styles.statusLabel}>
-                {isConnected ? 'LAN MESH ACTIVE' : isConnecting ? 'CONNECTING...' : 'OFFLINE'}
+                {isConnected ? 'CONNECTED' : isConnecting ? 'CONNECTING…' : 'OFFLINE'}
               </Text>
             </View>
           </View>
@@ -179,7 +179,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               activeTab === 'rooms' && styles.tabTextActive,
             ]}
           >
-            Explore Rooms
+            Rooms
           </Text>
         </TouchableOpacity>
 
@@ -197,7 +197,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               activeTab === 'network' && styles.tabTextActive,
             ]}
           >
-            Connected Mesh
+            Connection
           </Text>
           {lobbyState.rooms.length > 0 && (
             <View style={styles.tabBadge}>
@@ -225,7 +225,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
           <>
             {/* FAST JOIN SECTION */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>QUICK JOIN</Text>
+              <Text style={styles.sectionTitle}>JOIN A ROOM</Text>
             </View>
 
             <View style={styles.actionGrid}>
@@ -239,8 +239,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   <QrCode size={26} color="#ffffff" />
                 </View>
                 <View style={styles.cardTextCol}>
-                  <Text style={styles.cardMainTitle}>Scan Desktop QR</Text>
-                  <Text style={styles.cardSubTitle}>Instantly pair with host screen</Text>
+                  <Text style={styles.cardMainTitle}>Scan QR Code</Text>
+                  <Text style={styles.cardSubTitle}>Press Show QR on the computer</Text>
                 </View>
                 <ChevronRight size={18} color="#6b7280" />
               </TouchableOpacity>
@@ -274,7 +274,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
 
             {/* HOST & BROADCAST SCREEN CARD */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>BROADCAST FROM PHONE</Text>
+              <Text style={styles.sectionTitle}>SHARE THIS PHONE</Text>
             </View>
 
             <View style={styles.hostCard}>
@@ -283,9 +283,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                   <Cast size={18} color="#10b981" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.hostTitle}>Host Screen Stream</Text>
+                  <Text style={styles.hostTitle}>Share your phone screen</Text>
                   <Text style={styles.hostSubtitle}>
-                    Create a room, then tap Cast Screen to show this phone's display to PCs & viewers on LAN
+                    Create a room, then tap Share so others can watch
                   </Text>
                 </View>
               </View>
@@ -293,7 +293,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               <View style={styles.hostInputRow}>
                 <TextInput
                   style={styles.hostInput}
-                  placeholder="Room Name (e.g. MyPhone)"
+                  placeholder="Room name"
                   placeholderTextColor={theme.colors.textMuted}
                   value={hostRoomName}
                   onChangeText={setHostRoomName}
@@ -316,18 +316,20 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
 
             {/* DISCOVERABLE LAN ROOMS */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>ACTIVE ROOMS ON LAN</Text>
+              <Text style={styles.sectionTitle}>ROOMS NEAR YOU</Text>
               <Text style={styles.roomCountBadge}>
-                {lobbyState.rooms.length} Active
+                {lobbyState.rooms.length}
               </Text>
             </View>
 
             {lobbyState.rooms.length === 0 ? (
               <View style={styles.emptyRoomsCard}>
                 <Radio size={36} color="#4b5563" />
-                <Text style={styles.emptyRoomsTitle}>No Active Broadcasts</Text>
+                <Text style={styles.emptyRoomsTitle}>{isConnected ? 'No one is sharing yet' : 'Not connected yet'}</Text>
                 <Text style={styles.emptyRoomsSubtitle}>
-                  Start a screen share on your Desktop or host from this phone to begin.
+                  {isConnected
+                    ? 'Rooms on your network appear here by themselves.'
+                    : 'Scan the QR code on the computer to see its rooms.'}
                 </Text>
               </View>
             ) : (
@@ -368,7 +370,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                         )}
                       </View>
                       <Text style={styles.hostNameText}>
-                        Session ID: {room.id}
+                        {room.isLocked ? 'Needs a password' : 'Open to everyone'}
                       </Text>
                     </View>
                   </View>
@@ -390,14 +392,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
           /* NETWORK / CONNECTED MESH TAB */
           <View style={styles.networkTabContainer}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>SIGNALING & TOPOLOGY</Text>
+              <Text style={styles.sectionTitle}>THIS CONNECTION</Text>
             </View>
 
             <View style={styles.networkInfoCard}>
               <View style={styles.networkInfoRow}>
                 <Server size={18} color={theme.colors.primary} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.networkInfoLabel}>Signaling Server</Text>
+                  <Text style={styles.networkInfoLabel}>Nearcast computer</Text>
                   <Text style={styles.networkInfoValue}>{serverUrl || 'Not set. Scan the QR code on the computer.'}</Text>
                 </View>
                 <View
@@ -426,7 +428,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
               <View style={styles.networkInfoRow}>
                 <User size={18} color="#a855f7" />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.networkInfoLabel}>Identity</Text>
+                  <Text style={styles.networkInfoLabel}>Your name</Text>
                   <Text style={styles.networkInfoValue}>{userName}</Text>
                 </View>
                 <TouchableOpacity
@@ -439,15 +441,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
             </View>
 
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>DISCOVERED ROOM PARTICIPANTS</Text>
+              <Text style={styles.sectionTitle}>ROOMS</Text>
             </View>
 
             {lobbyState.rooms.length === 0 ? (
               <View style={styles.emptyRoomsCard}>
                 <Users size={32} color="#4b5563" />
-                <Text style={styles.emptyRoomsTitle}>No Connected Peers</Text>
+                <Text style={styles.emptyRoomsTitle}>No rooms yet</Text>
                 <Text style={styles.emptyRoomsSubtitle}>
-                  Peers will appear here once rooms are created on the LAN.
+                  Rooms show up here when someone creates one.
                 </Text>
               </View>
             ) : (
@@ -462,7 +464,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
                     </View>
                   </View>
                   <Text style={styles.meshHostLine}>
-                    Status: <Text style={{ color: '#f3f4f6' }}>{room.isBroadcasting ? 'Broadcasting Video' : 'Standby Mesh'}</Text>
+                    Status: <Text style={{ color: '#f3f4f6' }}>{room.isBroadcasting ? 'Sharing now' : 'Not sharing yet'}</Text>
                   </Text>
                 </View>
               ))
@@ -496,7 +498,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
           <View style={styles.passwordCard}>
             <View style={styles.passwordHeader}>
               <Lock size={20} color="#f59e0b" />
-              <Text style={styles.passwordTitle}>Password Required</Text>
+              <Text style={styles.passwordTitle}>Password needed</Text>
             </View>
             <Text style={styles.passwordSubtitle}>
               {passwordRequest?.wrong
@@ -505,7 +507,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
             </Text>
             <TextInput
               style={styles.passwordInput}
-              placeholder="Enter Room Password"
+              placeholder="Room password"
               placeholderTextColor={theme.colors.textMuted}
               secureTextEntry
               value={passwordInput}

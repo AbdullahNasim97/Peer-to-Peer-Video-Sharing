@@ -72,7 +72,7 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
   if (!permission) {
     return (
       <View style={styles.centerContainer}>
-        <Text style={styles.permissionText}>Loading camera permissions...</Text>
+        <Text style={styles.permissionText}>Opening the camera…</Text>
       </View>
     );
   }
@@ -82,15 +82,15 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
       <SafeAreaContainer style={styles.centerContainer}>
         <View style={styles.permissionCard}>
           <CameraIcon size={44} color={theme.colors.primary} />
-          <Text style={styles.permissionTitle}>Camera Access Required</Text>
+          <Text style={styles.permissionTitle}>Camera needed</Text>
           <Text style={styles.permissionDesc}>
-            Nearcast needs camera access to scan your computer screen's QR code for instant zero-config pairing.
+            Nearcast uses the camera to scan the QR code on your computer.
           </Text>
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={requestPermission}
           >
-            <Text style={styles.actionBtnText}>Grant Camera Permission</Text>
+            <Text style={styles.actionBtnText}>Allow Camera</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
             <Text style={styles.cancelBtnText}>Cancel</Text>
@@ -117,7 +117,7 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
           <TouchableOpacity onPress={onClose} style={styles.circleBtn}>
             <X size={22} color="#ffffff" />
           </TouchableOpacity>
-          <Text style={styles.topTitle}>Scan Host QR Code</Text>
+          <Text style={styles.topTitle}>Scan QR Code</Text>
           <TouchableOpacity
             onPress={() => setTorch(!torch)}
             style={[styles.circleBtn, torch && styles.circleBtnActive]}
@@ -135,14 +135,14 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
             <View style={[styles.corner, styles.cornerBR]} />
           </View>
           <Text style={styles.reticleHint}>
-            Point camera at the QR code shown in Nearcast desktop
+            Point the camera at the code. On the computer, press Show QR.
           </Text>
         </View>
 
         {/* Bottom Helper */}
         <View style={styles.bottomBar}>
           <Text style={styles.bottomHelpText}>
-            Ensure your phone and host PC are on the same Wi-Fi network.
+            Your phone and the computer must be on the same Wi-Fi.
           </Text>
         </View>
       </SafeAreaContainer>

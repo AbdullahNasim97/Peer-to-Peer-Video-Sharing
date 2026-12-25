@@ -94,7 +94,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <MessageSquare size={18} color={theme.colors.primary} />
-              <Text style={styles.headerTitle}>Live Room Chat</Text>
+              <Text style={styles.headerTitle}>Room Chat</Text>
               <View style={styles.countBadge}>
                 <Text style={styles.countText}>{messages.length}</Text>
               </View>
@@ -113,7 +113,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             contentContainerStyle={styles.listContent}
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
-                <Text style={styles.emptyText}>No messages yet. Say hello!</Text>
+                <Text style={styles.emptyText}>No messages yet. Say hi!</Text>
               </View>
             }
           />

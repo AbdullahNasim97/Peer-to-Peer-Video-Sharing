@@ -20,7 +20,7 @@ interface SplashScreenProps {
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({
   onFinish,
-  statusText = 'Initializing P2P WebRTC Engine...',
+  statusText = 'Starting…',
 }) => {
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.85)).current;
@@ -117,21 +117,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 
         {/* Branding */}
         <Text style={styles.brandTitle}>NEARCAST</Text>
-        <Text style={styles.brandSubtitle}>Peer-to-Peer Video & Screen Share</Text>
+        <Text style={styles.brandSubtitle}>Share screens on your Wi-Fi</Text>
 
         {/* Feature Badges */}
         <View style={styles.badgeRow}>
           <View style={styles.featureBadge}>
             <Zap size={12} color="#10b981" />
-            <Text style={styles.badgeText}>LAN Mesh</Text>
+            <Text style={styles.badgeText}>Same Wi-Fi</Text>
           </View>
           <View style={styles.featureBadge}>
             <Shield size={12} color={theme.colors.primary} />
-            <Text style={styles.badgeText}>WebRTC</Text>
+            <Text style={styles.badgeText}>No account</Text>
           </View>
           <View style={styles.featureBadge}>
             <Wifi size={12} color="#a855f7" />
-            <Text style={styles.badgeText}>0-Hop Direct</Text>
+            <Text style={styles.badgeText}>No cloud</Text>
           </View>
         </View>
 

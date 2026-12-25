@@ -3,7 +3,7 @@
  * Handles low-latency 60FPS RTCView rendering and standby HUD.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { RTCView, MediaStream } from 'react-native-webrtc';
 import { Cast, Wifi, ShieldAlert } from 'lucide-react-native';
@@ -24,6 +24,8 @@ export const VideoRenderer: React.FC<VideoRendererProps> = ({
   isSelfSharing = false,
 }) => {
   const streamURL = stream ? stream.toURL() : null;
+  // The stream whose first picture has been drawn.
+  const [shownURL, setShownURL] = useState<string | null>(null);
 
   if (isSelfSharing) {
     return (
@@ -35,17 +37,17 @@ export const VideoRenderer: React.FC<VideoRendererProps> = ({
         </View>
 
         <Text style={[styles.title, { color: '#10b981' }]}>
-          Streaming Mobile Screen
+          You are sharing your screen
         </Text>
 
         <Text style={styles.subtitle}>
-          Your phone screen is live and broadcasting to connected desktop and mobile peers over LAN.
+          Everyone in the room can see this phone. Tap Stop to end.
         </Text>
 
         <View style={styles.badgeRow}>
           <View style={[styles.infoBadge, { borderColor: '#10b981' }]}>
             <Wifi size={13} color="#10b981" />
-            <Text style={[styles.badgeText, { color: '#10b981' }]}>LAN Broadcast Live</Text>
+            <Text style={[styles.badgeText, { color: '#10b981' }]}>Live</Text>
           </View>
         </View>
       </View>
@@ -60,7 +62,14 @@ export const VideoRenderer: React.FC<VideoRendererProps> = ({
           style={styles.rtcView}
           objectFit={scaleMode === 'fill' ? 'cover' : 'contain'}
           zOrder={0}
+          onDimensionsChange={() => setShownURL(streamURL)}
         />
+        {shownURL !== streamURL && (
+          <View style={styles.firstPicture} pointerEvents="none">
+            <ActivityIndicator size="large" color={theme.colors.primary} />
+            <Text style={styles.subtitle}>Loading the picture…</Text>
+          </View>
+        )}
       </View>
     );
   }
@@ -74,30 +83,30 @@ export const VideoRenderer: React.FC<VideoRendererProps> = ({
       </View>
 
       <Text style={styles.title}>
-        {isBroadcasting ? 'Negotiating Video Stream...' : 'Broadcaster In Standby'}
+        {isBroadcasting ? 'Loading the picture…' : 'Waiting for the host'}
       </Text>
 
       <Text style={styles.subtitle}>
         {isBroadcasting
-          ? 'Establishing direct P2P link with host NVENC pipeline.'
-          : 'The host has not started sharing their screen or camera yet.'}
+          ? 'Connecting to the host.'
+          : 'The picture appears here when they start sharing.'}
       </Text>
 
       {isBroadcasting && (
         <View style={styles.loadingRow}>
           <ActivityIndicator size="small" color={theme.colors.primary} />
-          <Text style={styles.loadingText}>Syncing WebRTC ICE candidates...</Text>
+          <Text style={styles.loadingText}>Connecting…</Text>
         </View>
       )}
 
       <View style={styles.badgeRow}>
         <View style={styles.infoBadge}>
           <Wifi size={13} color={theme.colors.live} />
-          <Text style={styles.badgeText}>LAN Audio Mesh Active</Text>
+          <Text style={styles.badgeText}>Voice ready</Text>
         </View>
         <View style={styles.infoBadge}>
           <ShieldAlert size={13} color={theme.colors.textSecondary} />
-          <Text style={styles.badgeText}>Direct P2P</Text>
+          <Text style={styles.badgeText}>Direct</Text>
         </View>
       </View>
     </View>
@@ -105,6 +114,12 @@ export const VideoRenderer: React.FC<VideoRendererProps> = ({
 };
 
 const styles = StyleSheet.create({
+  firstPicture: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+  },
   container: {
     flex: 1,
     backgroundColor: '#000000',

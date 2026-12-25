@@ -68,7 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const trimmedName = tempName.trim();
 
     if (!trimmedUrl) {
-      Alert.alert('Invalid URL', 'Signaling server URL cannot be empty.');
+      Alert.alert('Address needed', 'Scan the QR code on the computer, or type its address.');
       return;
     }
 
@@ -76,15 +76,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // Reconnecting drops the current room, so only do it for a new address.
     if (trimmedUrl !== serverUrl || !isConnected) onSaveServerUrl(trimmedUrl);
     onClose();
-  };
-
-  const handlePreset = (port: number, protocol: 'http' | 'https') => {
-    const host = tempUrl.trim().replace(/^https?:\/\//i, '').split(/[:/]/)[0];
-    if (!host) {
-      Alert.alert('Address needed', "Type the computer's address first, for example 192.168.1.20.");
-      return;
-    }
-    setTempUrl(`${protocol}://${host}:${port}`);
   };
 
   return (
@@ -97,7 +88,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <View style={styles.iconBadge}>
                 <Settings size={18} color={activeTheme.colors.primary} />
               </View>
-              <Text style={styles.title}>Application Settings</Text>
+              <Text style={styles.title}>Settings</Text>
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
               <X size={18} color="#9ca3af" />
@@ -105,9 +96,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </View>
 
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+            {/* Section 1: User Profile */}
+            <View style={styles.section}>
+              <Text style={styles.sectionHeader}>YOUR NAME</Text>
+              <View style={styles.card}>
+                <View style={styles.inputRow}>
+                  <User size={16} color={theme.colors.primary} />
+                  <View style={styles.inputCol}>
+                    <Text style={styles.inputLabel}>Name others see</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={tempName}
+                      onChangeText={setTempName}
+                      placeholder="e.g. My Phone"
+                      placeholderTextColor={theme.colors.textMuted}
+                    />
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Section 2: Network & Signaling Server */}
+            <View style={styles.section}>
+              <Text style={styles.sectionHeader}>NEARCAST COMPUTER</Text>
+              <View style={styles.card}>
+                <View style={styles.inputRow}>
+                  <Server size={16} color={theme.colors.primary} />
+                  <View style={styles.inputCol}>
+                    <Text style={styles.inputLabel}>Address (scanning the QR code fills this in)</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={tempUrl}
+                      onChangeText={setTempUrl}
+                      placeholder="http://192.168.1.20:3002"
+                      placeholderTextColor={theme.colors.textMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  </View>
+                </View>
+
+                {/* Server Status Indicator */}
+                <View style={styles.serverStatusRow}>
+                  <View style={styles.statusBadge}>
+                    <View
+                      style={[
+                        styles.statusDot,
+                        { backgroundColor: isConnected ? '#10b981' : '#ef4444' },
+                      ]}
+                    />
+                    <Text style={styles.statusLabel}>
+                      {isConnected ? 'Connected' : 'Not connected'}
+                    </Text>
+                  </View>
+                  <TouchableOpacity style={styles.reconnectBtn} onPress={onReconnect}>
+                    <RefreshCw size={14} color="#ffffff" />
+                    <Text style={styles.reconnectBtnText}>Reconnect</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+
+            {/* Section 3: Media & Streaming Preferences */}
+            <View style={styles.section}>
+              <Text style={styles.sectionHeader}>MICROPHONE</Text>
+              <View style={styles.card}>
+                <View style={styles.toggleRow}>
+                  <View style={styles.toggleLeft}>
+                    <Volume2 size={16} color="#10b981" />
+                    <View>
+                      <Text style={styles.toggleTitle}>Join with microphone off</Text>
+                      <Text style={styles.toggleDesc}>You can turn it on in the room</Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={startMuted}
+                    onValueChange={setStartMuted}
+                    thumbColor={startMuted ? '#10b981' : '#6b7280'}
+                    trackColor={{ false: '#23293f', true: 'rgba(16, 185, 129, 0.4)' }}
+                  />
+                </View>
+              </View>
+            </View>
+
             {/* Visual Themes Selector */}
             <View style={styles.section}>
-              <Text style={styles.sectionHeader}>VISUAL THEME</Text>
+              <Text style={styles.sectionHeader}>THEME</Text>
               <View style={styles.card}>
                 <View style={styles.themeGrid}>
                   {availableThemes.map((t) => {
@@ -146,125 +220,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </View>
               </View>
             </View>
-
-            {/* Section 1: User Profile */}
-            <View style={styles.section}>
-              <Text style={styles.sectionHeader}>USER IDENTITY</Text>
-              <View style={styles.card}>
-                <View style={styles.inputRow}>
-                  <User size={16} color={theme.colors.primary} />
-                  <View style={styles.inputCol}>
-                    <Text style={styles.inputLabel}>Display Name</Text>
-                    <TextInput
-                      style={styles.textInput}
-                      value={tempName}
-                      onChangeText={setTempName}
-                      placeholder="e.g. Pixel User"
-                      placeholderTextColor={theme.colors.textMuted}
-                    />
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            {/* Section 2: Network & Signaling Server */}
-            <View style={styles.section}>
-              <Text style={styles.sectionHeader}>SIGNALING & NETWORK</Text>
-              <View style={styles.card}>
-                <View style={styles.inputRow}>
-                  <Server size={16} color={theme.colors.primary} />
-                  <View style={styles.inputCol}>
-                    <Text style={styles.inputLabel}>Signaling Server URL</Text>
-                    <TextInput
-                      style={styles.textInput}
-                      value={tempUrl}
-                      onChangeText={setTempUrl}
-                      placeholder="http://192.168.1.20:3002"
-                      placeholderTextColor={theme.colors.textMuted}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                    />
-                  </View>
-                </View>
-
-                {/* Quick Port Switcher */}
-                <Text style={styles.subLabel}>Quick Presets:</Text>
-                <View style={styles.presetRow}>
-                  <TouchableOpacity
-                    style={[styles.presetChip, tempUrl.includes(':3002') && styles.presetChipActive]}
-                    onPress={() => handlePreset(3002, 'http')}
-                  >
-                    <Text style={styles.presetText}>HTTP Port 3002 (LAN Recommended)</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.presetChip, tempUrl.includes(':3001') && styles.presetChipActive]}
-                    onPress={() => handlePreset(3001, 'https')}
-                  >
-                    <Text style={styles.presetText}>HTTPS Port 3001</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Server Status Indicator */}
-                <View style={styles.serverStatusRow}>
-                  <View style={styles.statusBadge}>
-                    <View
-                      style={[
-                        styles.statusDot,
-                        { backgroundColor: isConnected ? '#10b981' : '#ef4444' },
-                      ]}
-                    />
-                    <Text style={styles.statusLabel}>
-                      {isConnected ? 'Connected to Signaling' : 'Disconnected'}
-                    </Text>
-                  </View>
-                  <TouchableOpacity style={styles.reconnectBtn} onPress={onReconnect}>
-                    <RefreshCw size={14} color="#ffffff" />
-                    <Text style={styles.reconnectBtnText}>Reconnect</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-
-            {/* Section 3: Media & Streaming Preferences */}
-            <View style={styles.section}>
-              <Text style={styles.sectionHeader}>STREAMING PREFERENCES</Text>
-              <View style={styles.card}>
-                <View style={styles.toggleRow}>
-                  <View style={styles.toggleLeft}>
-                    <Volume2 size={16} color="#10b981" />
-                    <View>
-                      <Text style={styles.toggleTitle}>Join Rooms Muted</Text>
-                      <Text style={styles.toggleDesc}>Keep microphone muted upon entry</Text>
-                    </View>
-                  </View>
-                  <Switch
-                    value={startMuted}
-                    onValueChange={setStartMuted}
-                    thumbColor={startMuted ? '#10b981' : '#6b7280'}
-                    trackColor={{ false: '#23293f', true: 'rgba(16, 185, 129, 0.4)' }}
-                  />
-                </View>
-              </View>
-            </View>
-
-            {/* Section 4: System & Diagnostics */}
-            <View style={styles.section}>
-              <Text style={styles.sectionHeader}>DIAGNOSTICS & ENGINE</Text>
-              <View style={styles.card}>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoKey}>WebRTC Engine</Text>
-                  <Text style={styles.infoVal}>v124.0.5 (Native C++)</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoKey}>Screen Capture</Text>
-                  <Text style={styles.infoVal}>MediaProjection Foreground Svc</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoKey}>Signaling Transport</Text>
-                  <Text style={styles.infoVal}>Socket.IO v4.8 (Dual Polling/WS)</Text>
-                </View>
-              </View>
-            </View>
           </ScrollView>
 
           {/* Bottom Action Footer */}
@@ -274,7 +229,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </TouchableOpacity>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
               <CheckCircle size={16} color="#ffffff" />
-              <Text style={styles.saveBtnText}>Save Preferences</Text>
+              <Text style={styles.saveBtnText}>Save</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -379,32 +334,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  subLabel: {
-    fontSize: 11,
-    color: '#9ca3af',
-    marginTop: 4,
-  },
-  presetRow: {
-    flexDirection: 'column',
-    gap: 6,
-  },
-  presetChip: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: '#0c0e17',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  presetChipActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryTint,
-  },
-  presetText: {
-    fontSize: 12,
-    color: '#d1d5db',
-    fontWeight: '500',
-  },
   serverStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -462,20 +391,6 @@ const styles = StyleSheet.create({
   toggleDesc: {
     fontSize: 11,
     color: '#9ca3af',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 4,
-  },
-  infoKey: {
-    fontSize: 12,
-    color: '#9ca3af',
-  },
-  infoVal: {
-    fontSize: 12,
-    color: '#d1d5db',
-    fontWeight: '600',
   },
   footer: {
     flexDirection: 'row',

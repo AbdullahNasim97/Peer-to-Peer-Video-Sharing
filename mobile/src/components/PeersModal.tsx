@@ -64,7 +64,7 @@ export const PeersModal: React.FC<PeersModalProps> = ({
           <View style={styles.peerInfo}>
             <View style={styles.nameRow}>
               <Text style={styles.peerName} numberOfLines={1}>
-                {item.name || 'Anonymous Peer'}
+                {item.name || 'Unnamed'}
               </Text>
               {isMe && (
                 <View style={styles.youBadge}>
@@ -76,15 +76,15 @@ export const PeersModal: React.FC<PeersModalProps> = ({
             <View style={styles.roleRow}>
               <Text style={styles.peerRole}>
                 {item.isHost
-                  ? '👑 Room Host'
+                  ? 'Host'
                   : isBroadcasting
-                  ? '📡 Screen Presenter'
-                  : '👤 Participant'}
+                  ? 'Sharing'
+                  : 'Viewer'}
               </Text>
               <View style={styles.meshDot} />
               <View style={styles.signalBadge}>
                 <Signal size={10} color="#10b981" />
-                <Text style={styles.signalText}>Direct P2P</Text>
+                <Text style={styles.signalText}>Connected</Text>
               </View>
             </View>
           </View>
@@ -110,10 +110,10 @@ export const PeersModal: React.FC<PeersModalProps> = ({
               ]}
             >
               {item.isMutedByHost
-                ? 'Host Muted'
+                ? 'Muted by host'
                 : isSpeaking
-                ? 'Speaking'
-                : 'Muted'}
+                ? 'Mic on'
+                : 'Mic off'}
             </Text>
           </View>
         </View>
@@ -137,9 +137,9 @@ export const PeersModal: React.FC<PeersModalProps> = ({
                 <Users size={18} color={theme.colors.primary} />
               </View>
               <View>
-                <Text style={styles.title}>Connected Participants</Text>
+                <Text style={styles.title}>People</Text>
                 <Text style={styles.subtitle}>
-                  {participants.length} {participants.length === 1 ? 'Peer' : 'Peers'} in Mesh Session
+                  {participants.length} in this room
                 </Text>
               </View>
             </View>
@@ -159,7 +159,7 @@ export const PeersModal: React.FC<PeersModalProps> = ({
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Users size={36} color={theme.colors.textMuted} />
-                <Text style={styles.emptyText}>No other participants in room yet</Text>
+                <Text style={styles.emptyText}>No one else is here yet</Text>
               </View>
             }
           />
@@ -168,7 +168,7 @@ export const PeersModal: React.FC<PeersModalProps> = ({
           <View style={styles.footer}>
             <Wifi size={14} color="#10b981" />
             <Text style={styles.footerText}>
-              Decentralized LAN WebRTC Audio Mesh Active
+              Video and voice go straight between devices
             </Text>
           </View>
         </View>

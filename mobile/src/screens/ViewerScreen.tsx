@@ -93,20 +93,20 @@ export const ViewerScreen: React.FC = () => {
       />
 
       {/* 2. REAL-TIME STATS HUD OVERLAY */}
-      <StatsOverlay stats={streamStats} visible={showStats} />
+      <StatsOverlay stats={streamStats} visible={showStats} top={statusBarOffset + 96} />
 
       {/* 3. NOTIFICATION BANNERS */}
       {isMutedByHost && (
         <View style={[styles.banner, styles.muteBanner, { top: statusBarOffset + 54 }]}>
           <ShieldAlert size={14} color="#ffffff" />
-          <Text style={styles.bannerText}>Microphone muted by room host</Text>
+          <Text style={styles.bannerText}>The host muted your microphone</Text>
         </View>
       )}
 
       {isSharingScreen && (
         <View style={[styles.banner, styles.castBanner, { top: statusBarOffset + 54 }]}>
           <Cast size={14} color="#ffffff" />
-          <Text style={styles.bannerText}>Broadcasting mobile screen to room</Text>
+          <Text style={styles.bannerText}>Your screen is being shared</Text>
         </View>
       )}
 
@@ -189,7 +189,7 @@ export const ViewerScreen: React.FC = () => {
                 micEnabled && !isMutedByHost ? styles.textActive : styles.textInactive,
               ]}
             >
-              {micEnabled && !isMutedByHost ? 'Mute' : 'Unmute'}
+              {micEnabled && !isMutedByHost ? 'Mic On' : 'Mic Off'}
             </Text>
           </TouchableOpacity>
 
@@ -217,7 +217,7 @@ export const ViewerScreen: React.FC = () => {
                 isSharingScreen ? styles.textActive : styles.textInactive,
               ]}
             >
-              {isSharingScreen ? 'Stop Cast' : 'Cast Screen'}
+              {isSharingScreen ? 'Stop' : 'Share'}
             </Text>
           </TouchableOpacity>
 
@@ -241,7 +241,7 @@ export const ViewerScreen: React.FC = () => {
                 showPeers ? styles.textPrimary : styles.textInactive,
               ]}
             >
-              Peers
+              People
             </Text>
           </TouchableOpacity>
 
