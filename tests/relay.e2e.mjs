@@ -10,7 +10,20 @@ const { openTab, openPhone, assertPlaying, step, finish, base, sleep, problems }
 /** How many pictures this tab is sending right now. */
 const sending = `(async () => { const read = async () => { const o = {}; for (const [i, pc] of window.__pcs.entries()) if (pc.connectionState === 'connected') (await pc.getStats()).forEach((r) => { if (r.type === 'outbound-rtp' && r.kind === 'video') o[i + r.id] = r.packetsSent; }); return o; };
   const a = await read(); await new Promise((r) => setTimeout(r, 1200)); const b = await read(); return Object.keys(b).filter((k) => b[k] > (a[k] ?? 0)).length; })()`;
-const relayed = `window.__pcs.some((p) => p.connectionState === 'connected' && p.getTransceivers().length === 2 && p.getTransceivers().every((t) => t.currentDirection === 'recvonly'))`;
+/** Whether the picture this tab shows comes from someone other than `sender`: compares certificate fingerprints. */
+const isRelayed = async (tab, sender) => {
+  const source = await tab.eval(`(() => { const track = document.querySelector('video')?.srcObject?.getVideoTracks()[0];
+    const pc = track && window.__pcs.find((p) => p.connectionState === 'connected' && p.getReceivers().some((r) => r.track === track));
+    return pc?.remoteDescription.sdp.match(/a=fingerprint:(.+)/)[1].trim() ?? null; })()`);
+  const own = await sender.eval(`window.__pcs.map((p) => p.localDescription?.sdp.match(/a=fingerprint:(.+)/)?.[1].trim())`);
+  return source === null ? null : !own.includes(source);
+};
+const untilRelayed = async (tab, sender, what) => {
+  for (const end = Date.now() + 15_000; Date.now() < end; await sleep(150)) {
+    if (await isRelayed(tab, sender)) return;
+  }
+  throw new Error(`Timed out waiting for: ${what}`);
+};
 const watch = async (room) => {
   const tab = await openTab(`${base}#${encodeURIComponent(room)}`);
   await tab.until(`document.querySelector('.room-info-name')?.textContent === ${JSON.stringify(room)}`, `joining ${room}`);
@@ -29,12 +42,12 @@ try {
     await host.click('Share Screen');
     a = await watch('Big Room');
     await assertPlaying(a);
-    assert.equal(await a.eval(relayed), false);
+    assert.equal(await isRelayed(a, host), false);
   });
   await step('second viewer: everyone moves to the relay and keeps watching', async () => {
     b = await watch('Big Room');
-    await a.until(relayed, 'first viewer on the relay');
-    await b.until(relayed, 'second viewer on the relay');
+    await untilRelayed(a, host, 'first viewer on the relay');
+    await untilRelayed(b, host, 'second viewer on the relay');
     await Promise.all([assertPlaying(a), assertPlaying(b)]);
   });
   await step('the host now sends a single copy', async () => {
@@ -55,7 +68,7 @@ try {
   });
   await step('a reloaded viewer sees the picture again', async () => {
     await b.reload();
-    await b.until(relayed, 'relay after the reload');
+    await untilRelayed(b, host, 'relay after the reload');
     await assertPlaying(b);
   });
   await step('stopping and sharing again works', async () => {
@@ -105,7 +118,7 @@ try {
     await phone.until(`phone.roomState?.id === 'Phone Big Room'`, 'the phone room');
     const viewers = await Promise.all([watch('Phone Big Room'), watch('Phone Big Room')]);
     assert.equal(await phone.eval('phone.startScreenShare()'), true);
-    await Promise.all(viewers.map((v) => v.until(relayed, 'the relay')));
+    await Promise.all(viewers.map((v) => untilRelayed(v, phone, 'the relay')));
     await Promise.all(viewers.map(assertPlaying));
     await sleep(500);
     assert.equal(await phone.eval(sending), 1);
