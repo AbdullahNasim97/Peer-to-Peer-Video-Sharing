@@ -1,0 +1,81 @@
+# Builds the iPhone app and tests it in Apple's simulator.
+# "Nearcast-iPhone-unsigned" cannot be installed as it is: Apple only allows apps
+# signed with an Apple developer account.
+name: iPhone
+
+on:
+  push:
+    branches: [main, ios]
+    paths: [mobile/**, tests/ios.e2e.mjs, tests/lib/**, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        for: [simulator, iphone]
+    env:
+      SHOTS: screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - name: Choose Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26.[0-3]*.app /Applications/Xcode_16.4.app 2>/dev/null | sort -V | tail -1)"
+          xcodebuild -version
+      - run: npm ci --prefix mobile
+      - name: Create the Xcode project
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --no-install && cd ios && pod install
+      - name: Build
+        working-directory: mobile/ios
+        run: |
+          if [ ${{ matrix.for }} = simulator ]; then SDK=iphonesimulator; DEST='generic/platform=iOS Simulator'; EXTRA="ARCHS=arm64"; else SDK=iphoneos; DEST='generic/platform=iOS'; EXTRA=""; fi
+          set -o pipefail
+          xcodebuild -workspace Nearcast.xcworkspace -scheme Nearcast -configuration Release -sdk $SDK -destination "$DEST" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO $EXTRA > ../../xcodebuild.log 2>&1 \
+            || { grep -nE "error:|fatal|FAILED" ../../xcodebuild.log | head -40; tail -30 ../../xcodebuild.log; exit 1; }
+      - name: Pack the unsigned app
+        if: matrix.for == 'iphone'
+        run: |
+          mkdir -p out/Payload && cp -R mobile/ios/build/Build/Products/Release-iphoneos/Nearcast.app out/Payload/
+          plutil -p out/Payload/Nearcast.app/Info.plist | grep -E "Usage|Local|Version|Background|audio|MinimumOS|DTXcode "
+          cd out && zip -qry Nearcast-unsigned.ipa Payload && ls -la *.ipa
+      - uses: actions/upload-artifact@v4
+        if: matrix.for == 'iphone'
+        with:
+          name: Nearcast-iPhone-unsigned
+          path: out/Nearcast-unsigned.ipa
+      - name: Test in the simulator
+        if: matrix.for == 'simulator'
+        run: |
+          npm ci --ignore-scripts && npm run build
+          curl -fsSL https://get.maestro.mobile.dev | bash > /dev/null
+          export PATH="$PATH:$HOME/.maestro/bin"
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 1[67]( Pro)? \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$DEVICE" && xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install booted mobile/ios/build/Build/Products/Release-iphonesimulator/Nearcast.app
+          node tests/ios.e2e.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-${{ matrix.for }}-log
+          path: |
+            screenshots
+            xcodebuild.log
+          if-no-files-found: ignore

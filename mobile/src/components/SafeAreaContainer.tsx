@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, StyleSheet, Platform, StatusBar, ViewStyle } from 'react-native';
+import { View, StyleSheet, Platform, ViewStyle } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
+import { statusBarHeight } from '../utils/platform';
 
 interface SafeAreaContainerProps {
   children: React.ReactNode;
@@ -18,11 +19,10 @@ export const SafeAreaContainer: React.FC<SafeAreaContainerProps> = ({
   edges = ['top', 'bottom', 'left', 'right'],
 }) => {
   const { theme } = useTheme();
-  const statusBarHeight = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) : 44;
   const bottomBarPadding = Platform.OS === 'android' ? 16 : 24;
 
   const dynamicPadding: ViewStyle = {
-    paddingTop: edges.includes('top') ? statusBarHeight + 8 : 0,
+    paddingTop: edges.includes('top') ? statusBarHeight() + 8 : 0,
     paddingBottom: edges.includes('bottom') ? bottomBarPadding : 0,
     paddingLeft: edges.includes('left') ? 16 : 0,
     paddingRight: edges.includes('right') ? 16 : 0,

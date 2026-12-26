@@ -26,6 +26,7 @@ import {
   Radio,
 } from 'lucide-react-native';
 import { useNearcast } from '../context/NearcastContext';
+import { CAN_SHARE_SCREEN, statusBarHeight } from '../utils/platform';
 import { VideoRenderer } from '../components/VideoRenderer';
 import { ChatModal } from '../components/ChatModal';
 import { PeersModal } from '../components/PeersModal';
@@ -76,7 +77,7 @@ export const ViewerScreen: React.FC = () => {
     setScaleMode((prev) => (prev === 'fit' ? 'fill' : 'fit'));
   };
 
-  const statusBarOffset = Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 44;
+  const statusBarOffset = statusBarHeight() + 8;
   const bottomBarOffset = Platform.OS === 'android' ? 20 : 34;
 
   return (
@@ -194,32 +195,34 @@ export const ViewerScreen: React.FC = () => {
           </TouchableOpacity>
 
           {/* Screen Share / Cast Button */}
-          <TouchableOpacity
-            style={[
-              styles.controlBtn,
-              isSharingScreen ? styles.btnCastActive : styles.btnInactive,
-              !isCurrentUserHost && styles.btnDisabled,
-            ]}
-            disabled={!isCurrentUserHost}
-            onPress={() => {
-              if (isSharingScreen) {
-                stopScreenShare();
-              } else {
-                startScreenShare();
-              }
-            }}
-            activeOpacity={0.7}
-          >
-            <Cast size={20} color={isSharingScreen ? '#10b981' : '#9ca3af'} />
-            <Text
+          {CAN_SHARE_SCREEN && (
+            <TouchableOpacity
               style={[
-                styles.controlBtnText,
-                isSharingScreen ? styles.textActive : styles.textInactive,
+                styles.controlBtn,
+                isSharingScreen ? styles.btnCastActive : styles.btnInactive,
+                !isCurrentUserHost && styles.btnDisabled,
               ]}
+              disabled={!isCurrentUserHost}
+              onPress={() => {
+                if (isSharingScreen) {
+                  stopScreenShare();
+                } else {
+                  startScreenShare();
+                }
+              }}
+              activeOpacity={0.7}
             >
-              {isSharingScreen ? 'Stop' : 'Share'}
-            </Text>
-          </TouchableOpacity>
+              <Cast size={20} color={isSharingScreen ? '#10b981' : '#9ca3af'} />
+              <Text
+                style={[
+                  styles.controlBtnText,
+                  isSharingScreen ? styles.textActive : styles.textInactive,
+                ]}
+              >
+                {isSharingScreen ? 'Stop' : 'Share'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Participants Sheet Trigger */}
           <TouchableOpacity

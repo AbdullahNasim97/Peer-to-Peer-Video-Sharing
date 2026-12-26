@@ -136,6 +136,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
             />
             <TouchableOpacity
               onPress={() => handleSend()}
+              accessibilityLabel="Send message"
               disabled={!inputText.trim()}
               style={[
                 styles.sendBtn,

@@ -58,3 +58,8 @@ api-token
 /fluxcast-dev-client.apk
 /nearcast-dev-client.apk
 dist-electron/
+
+# Generated on the Mac by "expo prebuild"
+mobile/ios/
+xcodebuild.log
+screenshots/

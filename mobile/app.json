@@ -15,9 +15,17 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.nearcast.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Nearcast requires camera access to scan QR codes and stream video.",
-        "NSMicrophoneUsageDescription": "Nearcast requires microphone access for real-time low-latency voice collaboration."
-      }
+        "NSCameraUsageDescription": "Nearcast uses the camera to scan the QR code on your computer.",
+        "NSMicrophoneUsageDescription": "Nearcast uses the microphone so people in the room can hear you.",
+        "NSLocalNetworkUsageDescription": "Nearcast looks for computers on your Wi-Fi and connects to the one you choose.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        },
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      },
+      "buildNumber": "2"
     },
     "android": {
       "adaptiveIcon": {
@@ -38,14 +46,14 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "cameraPermission": "Nearcast requires camera access to scan QR codes and stream video.",
-          "microphonePermission": "Nearcast requires microphone access for real-time low-latency voice collaboration."
+          "cameraPermission": "Nearcast uses the camera to scan the QR code on your computer.",
+          "microphonePermission": "Nearcast uses the microphone so people in the room can hear you."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Nearcast to access your camera to scan QR codes."
+          "cameraPermission": "Nearcast uses the camera to scan the QR code on your computer."
         }
       ]
     ]

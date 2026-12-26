@@ -90,7 +90,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </View>
               <Text style={styles.title}>Settings</Text>
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose} accessibilityLabel="Close">
               <X size={18} color="#9ca3af" />
             </TouchableOpacity>
           </View>

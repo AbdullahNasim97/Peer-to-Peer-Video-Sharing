@@ -35,6 +35,7 @@ import {
 } from 'lucide-react-native';
 import { useNearcast } from '../context/NearcastContext';
 import { SafeAreaContainer } from '../components/SafeAreaContainer';
+import { CAN_SHARE_SCREEN } from '../utils/platform';
 import { Skeleton } from '../components/Skeleton';
 import { SettingsModal } from '../components/SettingsModal';
 import { theme } from '../styles/theme';
@@ -155,6 +156,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
           style={styles.settingsHeaderBtn}
           onPress={() => setShowSettings(true)}
           activeOpacity={0.7}
+          accessibilityLabel="Settings"
         >
           <Settings size={20} color="#9ca3af" />
         </TouchableOpacity>
@@ -285,47 +287,51 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({ onOpenQrScanner }) => 
             </View>
 
             {/* HOST & BROADCAST SCREEN CARD */}
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>SHARE THIS PHONE</Text>
-            </View>
-
-            <View style={styles.hostCard}>
-              <View style={styles.hostCardHeader}>
-                <View style={styles.hostBadge}>
-                  <Cast size={18} color="#10b981" />
+            {CAN_SHARE_SCREEN && (
+              <>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionTitle}>SHARE THIS PHONE</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.hostTitle}>Share your phone screen</Text>
-                  <Text style={styles.hostSubtitle}>
-                    Create a room, then tap Share so others can watch
-                  </Text>
-                </View>
-              </View>
 
-              <View style={styles.hostInputRow}>
-                <TextInput
-                  style={styles.hostInput}
-                  placeholder="Room name"
-                  placeholderTextColor={theme.colors.textMuted}
-                  value={hostRoomName}
-                  onChangeText={setHostRoomName}
-                />
-                <TouchableOpacity
-                  style={[styles.startHostBtn, !!pendingRoom && styles.btnDisabled]}
-                  disabled={!!pendingRoom}
-                  onPress={() => {
-                    if (!ensureConnected()) return;
-                    const name =
-                      hostRoomName.trim() ||
-                      `Mobile-${Math.floor(100 + Math.random() * 900)}`;
-                    createRoom(name);
-                  }}
-                >
-                  {pendingRoom ? <ActivityIndicator size="small" color="#ffffff" /> : <Cast size={16} color="#ffffff" />}
-                  <Text style={styles.startHostBtnText}>Create</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+                <View style={styles.hostCard}>
+                  <View style={styles.hostCardHeader}>
+                    <View style={styles.hostBadge}>
+                      <Cast size={18} color="#10b981" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.hostTitle}>Share your phone screen</Text>
+                      <Text style={styles.hostSubtitle}>
+                        Create a room, then tap Share so others can watch
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.hostInputRow}>
+                    <TextInput
+                      style={styles.hostInput}
+                      placeholder="Room name"
+                      placeholderTextColor={theme.colors.textMuted}
+                      value={hostRoomName}
+                      onChangeText={setHostRoomName}
+                    />
+                    <TouchableOpacity
+                      style={[styles.startHostBtn, !!pendingRoom && styles.btnDisabled]}
+                      disabled={!!pendingRoom}
+                      onPress={() => {
+                        if (!ensureConnected()) return;
+                        const name =
+                          hostRoomName.trim() ||
+                          `Mobile-${Math.floor(100 + Math.random() * 900)}`;
+                        createRoom(name);
+                      }}
+                    >
+                      {pendingRoom ? <ActivityIndicator size="small" color="#ffffff" /> : <Cast size={16} color="#ffffff" />}
+                      <Text style={styles.startHostBtnText}>Create</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </>
+            )}
 
             {/* DISCOVERABLE LAN ROOMS */}
             <View style={styles.sectionHeaderRow}>
